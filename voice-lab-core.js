@@ -1,4 +1,4 @@
-import {arrangeWords, buildSessionSteps} from './core.js?v=0.5.0';
+import {arrangeWords, buildSessionSteps} from './core.js?v=0.5.1';
 export const MODEL='onnx-community/Kokoro-82M-v1.1-zh-ONNX';
 export const VOICES=['zf_001','zf_002','zf_003','zf_004','zm_009','zm_010'];
 export const CDN='https://esm.sh/@uzen/kokoro-js@1.2.4?target=es2022';
