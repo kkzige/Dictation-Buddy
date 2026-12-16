@@ -19,7 +19,7 @@ export function createMusicEngine(getContext){
       }
       if(!arrayBuffer.byteLength)throw new Error('音乐文件为空');
       // Safari requires a detached/copyable ArrayBuffer for some decode implementations.
-      const buffer=await ctx.decodeAudioData(arrayBuffer.slice(0));
+      const buffer=await new Promise((resolve,reject)=>{try{const result=ctx.decodeAudioData(arrayBuffer.slice(0),resolve,reject);result?.then?.(resolve,reject);}catch(err){reject(err);}});
       if(!buffer||!(buffer.duration>0))throw new Error('无法解码 MP3');
       clip.buffer=buffer;
       clip.status='ready';
@@ -30,30 +30,34 @@ export function createMusicEngine(getContext){
     });
     return clip.pending;
   }
-  function play(clip,volume,onEnd,onError){
+  function play(clip,volume,onEnd,onError,rate=1){
     let cancelled=false,done=false,node=null,gain=null,guard=0;
     const cleanup=()=>{clearTimeout(guard);if(node)node.onended=null;try{node?.disconnect()}catch{};try{gain?.disconnect()}catch{}};
     const stop=()=>{cancelled=true;cleanup();try{node?.stop()}catch{}};
+    guard=setTimeout(()=>{if(cancelled||done)return;done=true;cleanup();onError(new Error('音频载入或启动超时'));},4000);
     Promise.resolve().then(()=>prepare(clip)).then(async buffer=>{
-      if(cancelled)return;
+      if(cancelled||done)return;
       const ctx=getContext();
       if(!ctx)throw new Error('缺少音频设备');
-      if(ctx.state==='suspended')await ctx.resume();
-      if(cancelled)return;
+      if(ctx.state!=='running')await ctx.resume();
+      if(cancelled||done)return;
       if(ctx.state!=='running')throw new Error('音频引擎未获得播放授权');
       node=ctx.createBufferSource();
       gain=ctx.createGain();
       node.buffer=buffer;
+      rate=Math.max(.55,Math.min(1.4,Number(rate)||1));
+      if(node.playbackRate)node.playbackRate.value=rate;
       gain.gain.value=Math.min(1,Math.max(0,Number(volume)||0));
       node.connect(gain);gain.connect(ctx.destination);
       node.onended=()=>{if(cancelled||done)return;done=true;cleanup();onEnd();};
+      clearTimeout(guard);
       node.start(0);
       // iPhone can interrupt audio on incoming calls or when the page backgrounds.
       guard=setTimeout(()=>{
         if(cancelled||done)return;
         done=true;cleanup();try{node?.stop()}catch{};
         onError(new Error('音乐播放被系统中断或超时'));
-      },Math.ceil((buffer.duration+4)*1000));
+      },Math.ceil((buffer.duration/rate+2)*1000));
     }).catch(error=>{
       if(cancelled||done)return;
       done=true;cleanup();onError(error);

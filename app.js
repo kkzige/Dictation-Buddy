@@ -2,14 +2,16 @@ import {
   DEFAULT_SETTINGS, uid, parseEntries, normalizeDb, refKey, collectWords,
   getItemsFromRefs, arrangeWords, buildSessionSteps, languageName, graphemes,
   isChineseCharacter, indicesToPrompt, clamp, prepareBankEntries, normalizeTermKey
-} from './core.js';
+} from './core.js?v=0.3.9';
 import {clampCrop} from './ocr-utils.js';
 import {isNewerVersion} from './version-utils.js';
-import {saveMusic, loadMusic, removeMusic} from './audio-store.js';
-import {createMusicEngine} from './music-engine.js';
+import {saveMusic, loadMusic, removeMusic, loadVoicePacks, saveVoicePacks} from './audio-store.js?v=0.3.9';
+import {createMusicEngine} from './music-engine.js?v=0.3.9';
+import {createSpeechEngine} from './speech-engine.js?v=0.3.9';
+import {validatePack,packKey,requiredPhrases} from './voice-pack.js?v=0.3.9';
 
 const STORAGE_KEY = 'dictation-buddy-v0.1-data'; // Keep unchanged across program updates
-const APP_VERSION = '0.3.8';
+const APP_VERSION = '0.3.9';
 const OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; // OCR only, fetched on demand
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -46,6 +48,25 @@ let toastTimer = 0;
 let audioContext = null;
 const musicEngine=createMusicEngine(()=>ensureAudioContext(false));
 let musicPreviewHandle=null;
+const speechEngine='speechSynthesis' in window ? createSpeechEngine(window.speechSynthesis,window.SpeechSynthesisUtterance) : null;
+let packs=[], packsReady=false;
+function chosenPack(){return packs.find(p=>p.id===db.settings.zhPack)||null;}
+const auditionText='崎岖，震耳欲聋，失魂落魄。';
+function packPanel(){
+  const pack=chosenPack();
+  const needed=requiredPhrases(buildSessionSteps(selectedWords(),db.settings));
+  const missing=pack?needed.filter(text=>!pack.clips.has(text)):[];
+  return `<div class="setting-focus"><div class="setting-focus-name"><strong>独立中文语音包（离线录音）</strong></div>
+    <label class="field"><span>朗读来源</span><select name="zhPack"><option value="">iPhone 系统语音</option>${packs.map(p=>`<option value="${esc(p.id)}" ${p.id===db.settings.zhPack?'selected':''}>${esc(p.name)} · ${p.clips.size} 段</option>`).join('')}</select></label>
+    <p class="setting-help">语音包使用真实音频文件，不受 Safari 系统音色数量限制。只覆盖已录制的词语和提示，不是能朗读任意新词的模型。中文语速可调；音高设置仅用于系统语音。</p>
+    <p class="setting-help">${!packsReady?'正在读取本机语音包…':pack?`当前范围：${needed.length-missing.length}/${needed.length} 段已覆盖。${missing.length?'缺少 '+missing.length+' 段，开始前需补齐或切回系统语音。':''}`:'尚未选用语音包；默认继续使用系统声音。'}</p>
+    <div class="action-row"><label class="btn" for="voicePackFile">导入语音包<input id="voicePackFile" class="visually-hidden-file" type="file" accept="application/json,.json"></label><button class="btn" data-action="export-voice-text">导出当前听写文本</button>${pack?'<button class="btn" data-action="test-pack">试听语音包</button><button class="btn" data-action="remove-pack">删除所选包</button>':''}</div>
+    <p class="setting-help">可在电脑上通过安装包内的离线生成工具制作多种普通话录音包；无需云账号。导入后存于本机，不会覆盖词库。</p></div>`;
+}
+async function initPacks(){try{packs=await loadVoicePacks();}catch(e){console.warn(e);}finally{packsReady=true;if(tab==='practice'&&!session)render();}}
+async function importVoicePack(file){if(!file)return;try{if(!packsReady)throw Error('本机语音包尚在读取，请稍后再试');if(file.size>45*1024*1024)throw Error('语音包超过45MB');if(packs.length>=8)throw Error('最多保存8个语音包，请先移除不用的包');const pack=validatePack(JSON.parse(await file.text()));const next=[...packs,pack];await saveVoicePacks(next);packs=next;db.settings.zhPack=pack.id;save();toast('已导入：'+pack.name);}catch(e){toast('语音包导入失败：'+e.message);}finally{if(!session)render();}}
+function exportVoiceText(){const words=selectedWords();if(!words.length){toast('请先选定听写范围');return;}const phrases=requiredPhrases(buildSessionSteps(words,{...db.settings,introCue:true,outroCue:true}));const blob=new Blob([JSON.stringify({format:'dictation-buddy-voice-text-v1',phrases:[...new Set([...phrases,auditionText])]},null,2)],{type:'application/json'});const a=document.createElement('a');const url=URL.createObjectURL(blob);a.href=url;a.download='dictation-voice-text.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);toast('已导出中文词语及提示语');}
+
 function unlockAudioFromGesture(){
   // Run directly in the Start/Preview/Resume tap before any asynchronous work.
   const ctx=ensureAudioContext(true);
@@ -257,7 +278,8 @@ function voiceFineTunePanel() {
     <h3 class="focus-heading">⑤ 发音选择与清晰度微调</h3>
     <p class="subtext">先试听再选音色；中文和英文分别调整，修改后自动保存。优先推荐较慢、自然的读音。</p>
     <div class="action-row tune-presets"><button type="button" class="btn btn-subtle" data-action="voice-preset" data-preset="clear">清晰慢速（推荐）</button><button type="button" class="btn" data-action="voice-preset" data-preset="natural">自然速度</button></div>
-    <label class="field"><span>中文音色（${availableVoiceCount('zh-CN')} 种可选）</span><select name="zhVoice">${voiceOptions('zh-CN',a.zhVoice)}</select></label>
+    ${packPanel()}
+    <label class="field"><span>系统中文音色（${availableVoiceCount('zh-CN')} 种可选）</span><select name="zhVoice">${voiceOptions('zh-CN',a.zhVoice)}</select></label>
     <p class="setting-help">这些是 iPhone Safari 实际开放的中文声音，重复名称可能代表重复声线。网页不能凭空增加 iOS 没有提供的音色；建议先试听普通话 zh-CN，台湾国语、粤语仅作备选。</p>
     <details class="voice-gallery-details" open><summary>展开中文音色逐个试听（${availableVoiceCount('zh-CN')} 种）</summary>
       <div class="voice-gallery">${voiceGallery()}</div>
@@ -272,7 +294,7 @@ function voiceFineTunePanel() {
       <label class="field"><span>英语音高</span><div class="range-title"><span>建议接近 1.00</span><strong id="pitchEnValue">${a.pitchEn.toFixed(2)}</strong></div><input type="range" name="pitchEn" min=".85" max="1.15" step=".05" value="${a.pitchEn}"></label>
       <label class="field"><span>语音音量</span><div class="range-title"><span>语音音量</span><strong id="voiceVolumeValue">${Math.round(a.voiceVolume*100)}%</strong></div><input type="range" name="voiceVolume" min=".2" max="1" step=".05" value="${a.voiceVolume}"></label>
     </details>
-    <p class="setting-help">音色取自当前设备。iPhone 未安装的音色不会出现在列表中；音高和速度能调节，但不能把普通音色变成专业录音。</p>
+    <p class="setting-help">系统音色取自当前设备。可到 iPhone 设置 → 辅助功能 → 阅读与朗读（旧版为朗读内容） → 声音 → 中文，尝试下载优化音质的普通话声音，再返回此处刷新；Safari 不保证开放全部已安装声音。</p>
   </section>`;
 }
 function ceremonyPanel() {
@@ -317,13 +339,13 @@ function renderPlayer(){
   const idx=currentWordIndex(s);
   const item=s.words[idx];
   const step=s.steps[Math.min(s.stepIndex,s.steps.length-1)];
-  const meta=completed?'本轮听写已完成':step?.phase==='intro'?'开场提示 · 即将开始':step?.phase==='outro'?'结束提示 · 即将完成':step?.phase==='pinyin'?'正在提示写拼音':step?.phase==='word'?`本词第 ${step.rep} / ${step.reps} 遍`:'等待下一次播报';
+  const meta=completed?'本轮听写已完成':s.problem?esc(s.problem)+' · 点击继续重读':step?.phase==='intro'?(step.type==='jingle'?'正在播放开场音乐':step.type==='say'?'正在播报开始提示':'即将播报第一个词'):step?.phase==='outro'?(step.type==='jingle'?'正在播放结束音乐':'正在播报结束提示'):step?.phase==='pinyin'?'正在提示写拼音':step?.phase==='word'?`本词第 ${step.rep} / ${step.reps} 遍`:'等待下一次播报';
   const title=completed?'全部完成':step?.phase==='intro'?'准备开始':step?.phase==='outro'?'收尾提示':s.revealed?esc(item?.text):Array.from(item?.text??'').map(ch=>/\s/.test(ch)?'&nbsp;':'●').join('');
   const progress=completed?100:step?.phase==='outro'?99:Math.round((idx/s.words.length)*100);
   return `<div class="page-header"><div><div class="eyebrow">NOW PLAYING</div><h1 class="page-title">${completed?'听写结束':'正在听写'}</h1><p class="page-description">${esc(s.sourceName)}</p></div><button class="btn btn-small" data-action="stop-play">结束</button></div>
   <div class="play-card"><div class="play-kicker">${completed?'完成':'第 '+(idx+1)+' / '+s.words.length+' 个词语'} · ${item?languageName(item.lang):''}</div><div class="play-title">${title}</div><div class="play-meta">${meta}</div><div class="tiny-progress"><div style="width:${progress}%"></div></div>
   <div class="play-actions"><button class="btn" data-action="prev-word" ${completed?'disabled':''}>↶ 上一个</button><button class="btn btn-primary" data-action="toggle-pause">${completed?'✓ 已完成':s.paused?'▶ 继续':'Ⅱ 暂停'}</button><button class="btn" data-action="next-word" ${completed?'disabled':''}>下一个 ↷</button></div><div class="play-footer"><span>${completed?'':(item?.marks.length?'本词含拼音提示':'请认真听写')}</span><span>${completed?s.words.length:idx+1} / ${s.words.length}</span></div></div>
-  <div class="action-row"><button class="btn" data-action="replay-word" ${completed?'disabled':''}>↻ 重听当前词</button><button class="btn" data-action="toggle-reveal" ${completed?'disabled':''}>${s.revealed?'隐藏词语':'显示词语'}</button>${completed?'<button class="btn btn-primary" data-action="restart-play">再来一轮</button>':''}</div>
+  <div class="action-row"><button class="btn" data-action="replay-word" ${completed?'disabled':''}>↻ 重听当前词</button><button class="btn" data-action="toggle-reveal" ${completed?'disabled':''}>${s.revealed?'隐藏词语':'显示词语'}</button>${completed?'<button class="btn btn-primary" data-action="restart-play">再来一轮</button>':''}${!completed&&step?.phase==='intro'?'<button class="btn" data-action="skip-intro">跳过开场，播第一个词</button>':''}</div>
   <div class="small-note">“暂停”会取消正在朗读的一小段，“继续”将重新朗读该段，以免漏词；上一词/下一词按词跳转。${completed?'可返回词库重新组合练习。':''}</div>`;
 }
 function voicesFor(lang){
@@ -344,7 +366,7 @@ function voiceGallery(){
   return voices.map((v,i)=>{
     const chosen=v.voiceURI===db.settings.zhVoice;
     const dialect=v.lang.toLowerCase().startsWith('zh-hk')?'粤语':v.lang.toLowerCase().startsWith('zh-tw')?'台湾国语':'普通话';
-    return `<div class="voice-gallery-item"><div class="voice-gallery-name"><strong>${i+1}. ${esc(v.name)}</strong><small>${esc(v.lang)} · ${dialect}${chosen?' · 已选':''}</small></div><button type="button" class="btn btn-small" data-action="audition-voice" data-voice="${esc(v.voiceURI)}">试听</button><button type="button" class="btn btn-small ${chosen?'btn-subtle':''}" data-action="pick-voice" data-voice="${esc(v.voiceURI)}">${chosen?'已选择':'选用'}</button></div>`;
+    return `<div class="voice-gallery-item"><div class="voice-gallery-name"><strong>${i+1}. ${esc(v.name)}</strong><small>${esc(v.lang)} · ${dialect} · ${esc(v.voiceURI.split('.').slice(-2).join('.'))}${chosen?' · 已选':''}</small></div><button type="button" class="btn btn-small" data-action="audition-voice" data-voice="${esc(v.voiceURI)}">试听</button><button type="button" class="btn btn-small ${chosen?'btn-subtle':''}" data-action="pick-voice" data-voice="${esc(v.voiceURI)}">${chosen?'已选择':'选用'}</button></div>`;
   }).join('');
 }
 function voiceOptions(lang,chosen){
@@ -681,9 +703,16 @@ function beginPlayback() {
   const sourceToUse=source??defaultSource();
   const words=arrangeWords(collectWords(db,sourceToUse,allSelectedRefs()),db.settings);
   if(!words.length){toast('当前来源没有词语，请先添加或勾选。');return;}
+  const steps=buildSessionSteps(words,db.settings);
+  const pack=chosenPack();
+  if(db.settings.zhPack && !pack){toast('所选语音包未就绪或已丢失，请重新选用');return;}
+  if(pack){const missing=requiredPhrases(steps).filter(t=>!pack.clips.has(t));if(missing.length){toast('语音包缺少 '+missing.length+' 段（如 '+missing[0]+'），请补齐或切回系统语音。');return;}}
   stopPlayback(false);
+  if(musicPreviewHandle){musicPreviewHandle.stop();musicPreviewHandle=null;}
   unlockAudioFromGesture();
-  session={words,steps:buildSessionSteps(words,db.settings),stepIndex:0,paused:false,finished:false,revealed:!db.settings.hideAnswers,playToken:0,timer:0,watchdog:0,sourceName:sourceLabel(sourceToUse),musicHandle:null,cueNodes:[]};
+  // Both audio paths are unlocked directly in the Start click, before any asynchronous music.
+  if(steps[0]?.type==='jingle' && steps.some(x=>x.type==='say'&&(!pack||x.lang!=='zh-CN')))speechEngine?.warm();
+  session={words,pack,steps,stepIndex:0,paused:false,finished:false,revealed:!db.settings.hideAnswers,playToken:0,timer:0,watchdog:0,sourceName:sourceLabel(sourceToUse),musicHandle:null,cueNodes:[]};
   // Start audio context from the actual tap; on iPhone user interaction is required.
   render();
   executeStep(); // Called directly from a tap.
@@ -694,11 +723,11 @@ function cancelCue(s){
   for(const node of s.cueNodes||[])try{node.stop()}catch{}
   s.cueNodes=[];
 }
-function cancelTimers(s){if(!s)return;clearTimeout(s.timer);clearTimeout(s.watchdog);s.timer=0;s.watchdog=0;cancelCue(s);}
+function cancelTimers(s){if(!s)return;clearTimeout(s.timer);clearTimeout(s.watchdog);s.timer=0;s.watchdog=0;if(s.speechHandle){s.speechHandle.stop();s.speechHandle=null;}cancelCue(s);}
 function stopPlayback(shouldRender=true){
   const s=session;
   if(s){s.playToken++;cancelTimers(s);session=null;}
-  try{window.speechSynthesis?.cancel();}catch{}
+  speechEngine?.cancel();
   if(shouldRender)render();
 }
 function chooseVoice(lang){
@@ -716,7 +745,7 @@ function ensureAudioContext(shouldUnlock=false){
       if(!Class)return null;
       audioContext=new Class();
     }
-    if(shouldUnlock && audioContext.state==='suspended'){
+    if(shouldUnlock && audioContext.state!=='running'){
       // Call resume synchronously in the user tap; do not await before invoking.
       void audioContext.resume().catch(err=>console.warn('iPhone 音频解锁失败',err));
     }
@@ -763,59 +792,33 @@ function playCue(s,kind,onDone){
     console.warn('音乐播放失败，改用提示音',error);
     toast(`${kind==='intro'?'开始':'结束'} MP3 失败（${String(error?.message||'未知原因').slice(0,55)}），改用短提示音继续。`);
     // No stuck "准备开始": always advance after the short original cue.
-    playOriginalCue(s,kind,onDone);
+    try{playOriginalCue(s,kind,onDone);}catch{onDone();}
   };
   s.musicHandle=musicEngine.play(clip,db.settings.jingleVolume,onDone,failed);
 }
 
 function speakOnce(text,lang,onDone,onFailure,voiceOverride=null) {
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang=lang;
-  utterance.rate=lang==='en-US'?db.settings.rateEn:db.settings.rateZh;
-  utterance.pitch=lang==='en-US'?db.settings.pitchEn:db.settings.pitchZh;
-  utterance.volume=db.settings.voiceVolume;
-  const v=voiceOverride||chooseVoice(lang);if(v)utterance.voice=v;
-  utterance.onend=onDone;
-  utterance.onerror=onFailure;
-  window.speechSynthesis.speak(utterance);
-  return utterance;
+  if(!speechEngine){onFailure(Error('当前浏览器不支持系统语音'));return null;}
+  const opts={lang,rate:lang==='en-US'?db.settings.rateEn:db.settings.rateZh,pitch:lang==='en-US'?db.settings.pitchEn:db.settings.pitchZh,volume:db.settings.voiceVolume};
+  const v=voiceOverride||chooseVoice(lang);if(v)opts.voice=v;
+  return speechEngine.play(text,opts,onDone,onFailure);
 }
 function executeStep(){
   const s=session;if(!s||s.paused||s.finished)return;
   if(s.stepIndex>=s.steps.length){s.finished=true;s.paused=true;render();toast('这轮听写结束了。');return;}
   cancelTimers(s);
-  const step=s.steps[s.stepIndex];
-  if(step.type==='wait'){
-    updatePlayer();
-    s.timer=setTimeout(()=>{if(session!==s||s.paused)return;s.stepIndex++;executeStep();},step.duration);
-    return;
-  }
-  if(step.type==='jingle'){
-    const token=++s.playToken;
-    updatePlayer();
-    playCue(s,step.kind,()=>{
-      if(session!==s||s.paused||s.playToken!==token)return;
-      cancelTimers(s);s.stepIndex++;executeStep();
-    });
-    return;
-  }
-  const token=++s.playToken;
-  updatePlayer();
+  const step=s.steps[s.stepIndex], token=++s.playToken;
+  const valid=()=>session===s&&!s.paused&&s.playToken===token;
+  const advance=()=>{if(!valid())return;cancelTimers(s);s.stepIndex++;executeStep();};
+  const failed=err=>{if(!valid())return;cancelTimers(s);s.paused=true;s.problem=err?.message||'语音播放失败';updatePlayer();toast(s.problem+'；点击继续重读本段。');};
+  s.problem='';updatePlayer();
+  if(step.type==='wait'){s.timer=setTimeout(advance,step.duration);return;}
+  if(step.type==='jingle'){try{playCue(s,step.kind,advance);}catch(e){toast('音乐无法播放，将继续提示语。');advance();}return;}
   try{
-    speakOnce(step.text,step.lang,()=>{
-      if(session!==s||s.paused||s.playToken!==token)return;
-      cancelTimers(s);s.stepIndex++;executeStep();
-    }, event=>{
-      if(session!==s||s.paused||s.playToken!==token)return;
-      if(event.error==='interrupted'||event.error==='canceled')return;
-      cancelTimers(s);s.paused=true;updatePlayer();toast('语音播放被系统中断，请点“继续”重试。');
-    });
-    const watchdogMs=Math.max(20000,graphemes(step.text).length*1200);
-    s.watchdog=setTimeout(()=>{
-      if(session!==s||s.paused||s.playToken!==token)return;
-      pausePlayback();toast('本段语音可能已中断，请点击“继续”重新朗读。');
-    },watchdogMs);
-  }catch(err){console.error(err);s.paused=true;updatePlayer();toast('语音启动失败。请确认手机未静音、切换 Safari 重试。');}
+    const clip=step.lang==='zh-CN'?s.pack?.clips.get(packKey(step.text)):null;
+    if(clip){s.musicHandle=musicEngine.play(clip,db.settings.voiceVolume,advance,failed,db.settings.rateZh);}
+    else{s.speechHandle=speakOnce(step.text,step.lang,advance,failed);}
+  }catch(err){failed(err);}
 }
 function updatePlayer(){
   if(!session||tab!=='practice')return;
@@ -824,18 +827,19 @@ function updatePlayer(){
 function pausePlayback(){
   if(!session||session.finished)return;
   session.paused=true;session.playToken++;cancelTimers(session);
-  window.speechSynthesis?.cancel();updatePlayer();
+  speechEngine?.cancel();updatePlayer();
 }
 function resumePlayback(){
   if(!session||session.finished)return;
   unlockAudioFromGesture();
+  if(session.steps[session.stepIndex]?.type==='jingle' && session.steps.some(x=>x.type==='say'&&(!session.pack||x.lang!=='zh-CN')))speechEngine?.warm();
   session.paused=false;executeStep();
 }
 function jumpWord(delta,absolute=false){
   const s=session;if(!s||s.finished)return;
   const old=currentWordIndex(s);
   const newIndex=Math.min(s.words.length-1,Math.max(0,absolute?delta:old+delta));
-  s.playToken++;cancelTimers(s);window.speechSynthesis?.cancel();
+  s.playToken++;cancelTimers(s);speechEngine?.cancel();
   const next=s.steps.findIndex(step=>step.wordIndex===newIndex&&step.type==='say'&&step.phase==='word');
   if(next<0)return;
   s.stepIndex=next;
@@ -1113,6 +1117,9 @@ function handleAction(button) {
       db.settings.pitchZh=1;db.settings.pitchEn=1;
       save();render();toast(clear?'已使用清晰慢速预设。':'已使用自然速度预设。');break;
     }
+    case 'export-voice-text':exportVoiceText();break;
+    case 'remove-pack':{const pack=chosenPack();if(!pack||!confirm('删除本机的 '+pack.name+'？不会影响词库。'))break;void (async()=>{try{const next=packs.filter(p=>p.id!==pack.id);await saveVoicePacks(next);packs=next;db.settings.zhPack='';save();render();}catch(e){toast('删除失败：'+e.message);}})();break;}
+    case 'test-pack':{const pack=chosenPack();if(!pack)break;if(musicPreviewHandle){musicPreviewHandle.stop();musicPreviewHandle=null;}speechEngine?.cancel();unlockAudioFromGesture();const clip=pack.clips.get(packKey($('#zhTestText')?.value||auditionText))||pack.clips.get(packKey(auditionText))||pack.clips.values().next().value;musicPreviewHandle=musicEngine.play(clip,db.settings.voiceVolume,()=>{musicPreviewHandle=null;},err=>{musicPreviewHandle=null;toast('语音包试听失败：'+err.message);},db.settings.rateZh);break;}
     case 'refresh-voices':{
       if('speechSynthesis' in window){speechSynthesis.getVoices();render();toast('已刷新可用音色；只有 Safari 提供的声音会显示。');}break;
     }
@@ -1126,13 +1133,15 @@ function handleAction(button) {
       const voice=voicesFor('zh-CN').find(v=>v.voiceURI===button.dataset.voice);
       if(!voice){toast('这个音色已不可用，请刷新列表。');break;}
       const sample=$('#zhTestText')?.value.trim()||'崎岖，震耳欲聋，失魂落魄。';
-      window.speechSynthesis.cancel();
+      if(musicPreviewHandle){musicPreviewHandle.stop();musicPreviewHandle=null;}
+      speechEngine?.cancel();
       speakOnce(sample,voice.lang,()=>{},()=>toast('试听失败，请尝试其他音色。'),voice);
       break;
     }
     case 'test-music':{
       const kind=button.dataset.kind==='outro'?'outro':'intro';
       if(musicPreviewHandle){musicPreviewHandle.stop();musicPreviewHandle=null;}
+      speechEngine?.cancel();
       unlockAudioFromGesture();
       const clip=currentMusic(kind);
       if(clip){
@@ -1157,6 +1166,7 @@ function handleAction(button) {
     case 'start-play':beginPlayback();break;
     case 'stop-play':stopPlayback();break;
     case 'toggle-pause':if(session?.paused)resumePlayback();else pausePlayback();break;
+    case 'skip-intro':if(session?.steps[session.stepIndex]?.phase==='intro'){session.paused=false;jumpWord(0,true);}break;
     case 'next-word':jumpWord(1);break;
     case 'prev-word':jumpWord(-1);break;
     case 'replay-word':jumpWord(currentWordIndex(session),true);break;
@@ -1165,7 +1175,7 @@ function handleAction(button) {
     case 'test-voice':{
       if(!('speechSynthesis' in window)){toast('当前浏览器没有语音能力。');break;}
       const lang=button.dataset.lang;
-      speechSynthesis.cancel();speakOnce(lang==='en-US'?'Welcome to the dictation practice.':($('#zhTestText')?.value.trim()||'崎岖，震耳欲聋，失魂落魄。'),lang,()=>{},()=>toast('试听失败，请尝试系统自动音色。'));break;
+      if(musicPreviewHandle){musicPreviewHandle.stop();musicPreviewHandle=null;}speechEngine?.cancel();speakOnce(lang==='en-US'?'Welcome to the dictation practice.':($('#zhTestText')?.value.trim()||'崎岖，震耳欲聋，失魂落魄。'),lang,()=>{},()=>toast('试听失败，请尝试系统自动音色。'));break;
     }
     case 'add-demo':addDemo();break;
     case 'export-backup':downloadBackup();break;
@@ -1204,6 +1214,7 @@ document.addEventListener('change',event=>{
     render();return;
   }
   if(target.id==='backupFile'){importBackup(target.files?.[0]);target.value='';return;}
+  if(target.id==='voicePackFile'){void importVoicePack(target.files?.[0]);target.value='';return;}
   if(target.id==='introMusicFile'||target.id==='outroMusicFile'){
     const kind=target.id==='introMusicFile'?'intro':'outro';
     void acceptMusicFile(kind,target.files?.[0]);target.value='';return;
@@ -1239,5 +1250,6 @@ if('serviceWorker' in navigator && location.protocol.startsWith('http')){
   navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(error=>console.warn('Service Worker 注册失败',error));
 }
 render();
+void initPacks();
 void loadUserMusic();
 void checkBundledMusic();

@@ -39,3 +39,7 @@ export async function saveMusic(kind,file){
 }
 export async function loadMusic(kind){return await transact(kind,'readonly',store=>store.get(kind));}
 export async function removeMusic(kind){await transact(kind,'readwrite',store=>store.delete(kind));}
+
+// Voice pack recordings are independent of the word bank and music settings.
+export async function loadVoicePacks(){return (await transact('voice-packs','readonly',store=>store.get('voice-packs')))||[];}
+export async function saveVoicePacks(packs){await transact('voice-packs','readwrite',store=>store.put(packs,'voice-packs'));}
