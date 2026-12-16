@@ -1,0 +1,15 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>原生语音听写 · 安装指南</title><style>body{font:16px/1.75 -apple-system,BlinkMacSystemFont,sans-serif;background:#f7f8fa;color:#202b37;max-width:720px;margin:auto;padding:20px}h1{font-size:26px}h2{font-size:20px;margin-top:28px}section{background:white;border:1px solid #e2e6eb;border-radius:12px;padding:16px;margin:14px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f0f3f6;padding:12px;border-radius:8px}a{color:#225b90}small{color:#626d78}</style><a href="./">← 返回听写小助手</a><h1>原生语音听写 · V0.6.1</h1><p>词语仍在网页词库。只需一次性建立快捷指令；网页负责排序、重复和停顿，快捷指令负责朗读。无需 AI 模型、注册或电脑。</p><section><h2>1. 建立快捷指令（先验证中文）</h2><p>在快捷指令 App 中复制已能选声音的「听写语音测试」，重命名为<strong>听写小助手播报</strong>（名称必须一致）。删除旧的固定「文本」操作；保留朗读文本的声音设置，暂时把它移到一边。</p><p>按下图式顺序添加动作。每个“获取词典值”都必须点选正确的输入魔法变量，尤其不能默认取上一个动作的结果。</p><pre>获取剪贴板
+从输入中获取词典（输入：剪贴板）
+获取词典值（键 steps；输入：上述词典）
+重复每一项（输入：steps 的词典值）
+    获取词典值（键 text；输入：重复项目）
+    朗读文本（输入：text 的词典值；中文；选喜欢的声音；等待完成开启）
+    获取词典值（键 wait；输入：重复项目）
+    如果（wait 的词典值 大于 0）
+        等待（时长：wait 的词典值，秒）
+    结束如果
+结束重复</pre><p>变量选择方法：长按动作中的参数，选「选择变量」或「魔法变量」。如果等待时长只显示固定数字，长按数字再选择变量。若 wait 比较条件不出现，可将其变量类型设为数字。中文验证版不能正确读英文。</p></section><section><h2>2. 测试中文</h2><p>回网页的听写页选择词库、随机或顺序、重复次数、重复停顿和书写时间。点「生成原生听写任务」，复制任务，再点「打开原生播报」；若未跳转，直接打开快捷指令 App 运行同名指令。允许读取剪贴板。每轮须重新复制任务。建议保持前台亮屏。</p><p>程序在最后一个词后也会保留书写时间。原生方案现阶段仅验证朗读与停顿，OP/EP 不播放，原网页路径仍保留音乐。</p></section><section><h2>3. 增加英文（中文成功后）</h2><p>在重复循环中，获取 text 后设定变量「本段文字」，再获取词典值 lang（输入仍为重复项目）。用下面的条件分支替换唯一的朗读文本动作，等待部分保持不变。</p><pre>如果（lang 的词典值 是 en-US）
+    朗读文本（本段文字；英语；等待完成开启）
+否则
+    朗读文本（本段文字；中文；等待完成开启）
+结束如果</pre><p>语速和音色在各自朗读动作设置；网页语速滑杆只适用于原网页引擎。</p></section><section><h2>4. 当前边界</h2><p>仅网页任务生成及数据格式已自动测试，真实 iPhone 剪贴板、快捷指令调用、等待及长时间播放仍需实测。尚未提供可直接导入的签名快捷指令。浏览器内暂停、上一词/下一词不能控制外部快捷指令。若需要停止，使用快捷指令自身停止控件。以后再验证两首音乐的原生播放与衔接。</p></section></html>

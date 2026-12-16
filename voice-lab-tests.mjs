@@ -14,8 +14,8 @@ for(let i=1;i<rows.length;i++)assert.ok(Math.abs(rows[i].offset-rows[i-1].offset
 assert.throws(()=>timeline(plan,()=>undefined),/尚未准备/);
 assert.throws(()=>makePlan([{text:'hello',lang:'en-US',marks:[]}],DEFAULT_SETTINGS),/中文/);
 assert.throws(()=>makePlan(Array(21).fill(words[0]),DEFAULT_SETTINGS),/20/);
-assert.equal(new Set(VOICES).size,6);assert.notEqual(audioKey('崎岖','zf_001',.85,'wasm'),audioKey('崎岖','zf_002',.85,'wasm'));
-assert.notEqual(audioKey('崎岖','zf_001',.85,'wasm'),audioKey('崎岖','zf_001',.9,'wasm'));
-console.log('PASS: experimental plan, six real voice identifiers, schedule alignment, final writing gap, validation, cache isolation. No model inference was exercised.');
+assert.equal(new Set(VOICES).size,174);assert.notEqual(audioKey('崎岖','10',.85,'aishell3'),audioKey('崎岖','33',.85,'aishell3'));
+assert.notEqual(audioKey('崎岖','10',.85,'aishell3'),audioKey('崎岖','10',.9,'aishell3'));
+console.log('PASS: experimental plan, 174 speaker identifiers, schedule alignment, final writing gap, validation, cache isolation. No model inference was exercised.');
 
-assert.equal(MODES.wasm.dtype,'q8');assert.equal(MODES.wasm.file,'model_quantized.onnx');assert.equal(MODES.webgpu.dtype,'fp32');assert.equal(MODES['wasm-full'].device,'wasm');assert.equal(stageTimeout('import','load'),60000);assert.equal(stageTimeout('model','load'),300000);assert.notEqual(audioKey('崎岖','zf_001',.85,'wasm'),audioKey('崎岖','zf_001',.85,'wasm-full'));console.log('PASS: explicit model modes, phase timeout policy, dtype-separated cache keys.');
+assert.deepEqual(Object.keys(MODES),['aishell3']);assert.equal(MODES.aishell3.device,'wasm');assert.equal(stageTimeout('import','load'),90000);assert.equal(stageTimeout('model','load'),300000);assert.ok(audioKey('崎岖','10',.85,'aishell3').includes('aishell3-v061'));console.log('PASS: single CPU model, phase timeouts, distinct cache keys.');

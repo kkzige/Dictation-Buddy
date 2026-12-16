@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import fs from 'node:fs';
+import {HUB,VOICES} from './voice-lab-core.js';
+const sent=[],imports=[];let config,generateArgs,silent=false,abort=false;
+const sandbox={Float32Array,Number,Array,String,Error,Promise,console,self:{postMessage(m){sent.push(m);}}};
+const context=vm.createContext(sandbox);
+sandbox.importScripts=(...urls)=>{imports.push(...urls);assert.equal(typeof sandbox.Module.locateFile,'function');assert.equal(sandbox.Module.locateFile('sherpa-onnx-wasm-main-tts.data'),HUB+'sherpa-onnx-wasm-main-tts.data');sandbox.createOfflineTts=(Module,c)=>{config=c;return {numSpeakers:174,sampleRate:8000,generate(args){generateArgs=args;return {samples:new Float32Array(silent?[0,0]:[.1,-.2,.1]),sampleRate:8000}}}};if(abort)sandbox.Module.onAbort('mock error');else sandbox.Module.onRuntimeInitialized();};
+vm.runInContext(fs.readFileSync('voice-lab-worker.js','utf8'),context);
+await sandbox.self.onmessage({data:{id:1,type:'load',backend:'aishell3'}});
+assert.deepEqual(Array.from(sent.at(-1).result.voices),VOICES);assert.equal(config.offlineTtsModelConfig.numThreads,1);assert.equal(config.offlineTtsModelConfig.offlineTtsVitsModelConfig.model,'./model.onnx');assert.equal(imports.length,2);
+await sandbox.self.onmessage({data:{id:2,type:'generate',text:'崎岖',voice:'33',speed:.85}});assert.equal(generateArgs.sid,33);assert.equal(generateArgs.text,'崎岖');assert.equal(generateArgs.speed,.85);assert.equal(sent.at(-1).result.sampleRate,8000);
+silent=true;await sandbox.self.onmessage({data:{id:3,type:'generate',text:'崎岖',voice:'33',speed:.85}});assert.match(sent.at(-1).error,/静音/);
+await sandbox.self.onmessage({data:{id:4,type:'generate',text:'崎岖',voice:'174',speed:.85}});assert.match(sent.at(-1).error,/无效/);
+await sandbox.self.onmessage({data:{id:5,type:'load',backend:'webgpu'}});assert.match(sent.at(-1).error,/无效模型/);
+console.log('PASS: mocked upstream worker API, asset paths, single CPU thread, real speaker ID mapping, PCM validation and old-model rejection. No real model was loaded.');

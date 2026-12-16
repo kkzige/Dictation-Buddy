@@ -1,39 +1,42 @@
-// The worker never sends dictation text to a remote synthesis service.
-import {MODEL,VOICES,CDN,HUB,MODES} from './voice-lab-core.js?v=0.5.1';
-let tts=null, busy=false;
+/* Classic Worker for the browser-ready Sherpa-ONNX AISHELL3 package. No text is sent to a synthesis server. */
+const BASE='https://huggingface.co/datasets/jiangzhuo9357/sherpa-onnx-tts-models/resolve/78c1763a49e3833a2e85d92261973816105fd2a7/wasm-icefall-zh-aishell3/';
+var Module;
+let tts=null,busy=false;
+async function init(report){
+ let resolveRuntime,rejectRuntime;
+ const runtime=new Promise((resolve,reject)=>{resolveRuntime=resolve;rejectRuntime=reject;});
+ // Catch early abort even if importScripts throws before the promise is awaited.
+ runtime.catch(()=>{});
+ Module={locateFile:path=>BASE+path,
+  setStatus:text=>{if(text){const m=String(text).match(/\((\d+)\/(\d+)\)/);report('model',String(text),m?100*Number(m[1])/Number(m[2]):null);}},
+  onRuntimeInitialized:()=>resolveRuntime(),onAbort:reason=>rejectRuntime(Error('WASM 初始化中断：'+reason)),
+  print:msg=>{if(/error|fail|warning/i.test(String(msg)))report('model',String(msg).slice(0,300));},
+  printErr:msg=>report('model',String(msg).slice(0,300))};
+ report('import','正在加载固定版本 Sherpa-ONNX WASM 运行库');
+ importScripts(BASE+'sherpa-onnx-wasm-main-tts.js',BASE+'sherpa-onnx-tts.js');
+ report('model','等待 WASM 和模型数据就绪（包含词典及规则）');
+ await runtime;
+ if(typeof createOfflineTts!=='function')throw Error('缺少 Sherpa-ONNX TTS API');
+ report('model','开始初始化 AISHELL-3 单线程 CPU 模型');
+ tts=createOfflineTts(Module,{offlineTtsModelConfig:{offlineTtsVitsModelConfig:{model:'./model.onnx',lexicon:'./lexicon.txt',tokens:'./tokens.txt',dataDir:'',dictDir:'',noiseScale:0.667,noiseScaleW:0.8,lengthScale:1},numThreads:1,debug:0,provider:'cpu'},ruleFsts:'./date.fst,./number.fst,./phone.fst,./new_heteronym.fst',ruleFars:'./rule.far',maxNumSentences:1});
+ if(Number(tts?.numSpeakers)!==174||Number(tts?.sampleRate)<8000)throw Error('模型音色或采样率与预期不符');
+ report('model',`模型已初始化：${tts.numSpeakers} 个音色 · ${tts.sampleRate} Hz`);
+}
 self.onmessage=async({data:m})=>{
  if(busy){self.postMessage({id:m.id,error:'引擎正在工作'});return;}
- busy=true;let stage='worker';
- const report=(s,message,percent)=>{stage=s;self.postMessage({id:m.id,stage:s,progress:message,percent});};
+ busy=true;let stage='worker';const report=(s,progress,percent)=>{stage=s;self.postMessage({id:m.id,stage:s,progress,percent});};
  try{
   if(m.type==='load'){
-   const mode=MODES[m.backend];if(!mode)throw Error('无效运行方式');
-   report('worker',`Worker 已启动；${mode.device} / ${mode.dtype} / ${mode.file}`);
-   if(mode.device==='webgpu'){
-    report('gpu','正在检测 WebGPU adapter');
-    if(!self.navigator.gpu)throw Error('Worker 未开放 WebGPU');
-    const adapter=await self.navigator.gpu.requestAdapter();if(!adapter)throw Error('WebGPU adapter 不可用，请尝试 WASM');
-    report('gpu','WebGPU adapter 已取得（尚未验证推理）');
-   }
-   report('import','正在导入 esm.sh 运行库及依赖');
-   const {KokoroTTS,env}=await import(CDN);
-   if(!KokoroTTS?.from_pretrained)throw Error('运行库缺少 KokoroTTS 接口');
-   if(env){env.allowLocalModels=false;if(env.backends?.onnx?.wasm)env.backends.onnx.wasm.numThreads=1;}
-   report('model',`运行库导入成功；开始下载或读取缓存 ${mode.file}`);
-   tts=await KokoroTTS.from_pretrained(MODEL,{device:mode.device,dtype:mode.dtype,voicePath:`${HUB}/voices`,progress_callback:p=>{
-    const pct=Number.isFinite(p.progress)?p.progress:null;
-    const bytes=Number.isFinite(p.loaded)?` · ${(p.loaded/1e6).toFixed(1)} MB${p.total?'/'+(p.total/1e6).toFixed(1)+' MB':''}`:'';
-    report('model',`${p.status||'加载'} ${p.file||p.name||''}${pct===null?'':` ${pct.toFixed(0)}%`}${bytes}`,pct);
-   }});
-   report('model','模型初始化返回，检查音色列表');
-   const voices=VOICES.filter(v=>Object.prototype.hasOwnProperty.call(tts.voices||{},v));
-   self.postMessage({id:m.id,result:{backend:m.backend,voices}});
+   if(m.backend!=='aishell3')throw Error('无效模型，当前仅支持 AISHELL-3');
+   if(!tts)await init(report);
+   self.postMessage({id:m.id,result:{backend:'aishell3',voices:Array.from({length:174},(_,i)=>String(i))}});
   }else if(m.type==='generate'){
-   if(!tts)throw Error('请先加载模型');if(!VOICES.includes(m.voice))throw Error('无效音色');
-   report('generate',`正在读取音色 ${m.voice} 并本机合成`);
-   const raw=await tts.generate(m.text,{voice:m.voice,speed:m.speed});
-   const pcm=new Float32Array(raw.audio),sampleRate=raw.sampling_rate;
-   if(!pcm.length||!Number.isFinite(sampleRate)||sampleRate<8000||!pcm.some(v=>Number.isFinite(v)&&Math.abs(v)>0.00001)||pcm.some(v=>!Number.isFinite(v)))throw Error('模型输出无效或静音');
+   if(!tts)throw Error('请先加载模型');const sid=Number(m.voice),speed=Number(m.speed),text=String(m.text||'').trim();
+   if(!Number.isInteger(sid)||sid<0||sid>=174||!text||text.length>100||!Number.isFinite(speed)||speed<.65||speed>1.15)throw Error('无效的合成参数');
+   report('generate',`本机合成 · 音色 ${sid}`);
+   const result=tts.generate({text,sid,speed});
+   const pcm=new Float32Array(result.samples),sampleRate=Number(result.sampleRate);
+   if(!pcm.length||!Number.isFinite(sampleRate)||sampleRate<8000||!pcm.some(v=>Number.isFinite(v)&&Math.abs(v)>1e-5)||pcm.some(v=>!Number.isFinite(v)))throw Error('模型输出无效或静音');
    self.postMessage({id:m.id,result:{pcm,sampleRate}},[pcm.buffer]);
   }else throw Error('未知命令');
  }catch(e){self.postMessage({id:m.id,error:`[${stage}] ${e?.message||String(e)}`});}finally{busy=false;}
