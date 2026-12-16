@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {makePlan,timeline,audioKey,VOICES,MODES,stageTimeout} from './voice-lab-core.js';
+import {DEFAULT_SETTINGS,normalizeDb} from './core.js';
+const words=[{text:'崎岖',lang:'zh-CN',marks:[1]},{text:'震耳欲聋',lang:'zh-CN',marks:[]}];
+const plan=makePlan(words,{...DEFAULT_SETTINGS,repetitions:2,repeatGap:1,wordGap:5});
+assert.deepEqual(plan.slice(0,2).map(x=>x.type),['jingle','say']);
+assert.deepEqual(plan.slice(-2).map(x=>x.type),['jingle','say']);
+assert.equal(plan.filter(x=>x.phase==='word').length,4);
+assert.equal(plan.filter(x=>x.phase==='pinyin').length,1);
+assert.equal(plan.filter(x=>x.type==='wait'&&x.duration===5000).length,2);
+const rows=timeline(plan,x=>x.type==='jingle'?7:1);
+assert.equal(rows[1].offset,7);assert.equal(rows.at(-1).offset,rows.at(-2).offset+7);
+for(let i=1;i<rows.length;i++)assert.ok(Math.abs(rows[i].offset-rows[i-1].offset-rows[i-1].seconds)<1e-9);
+assert.throws(()=>timeline(plan,()=>undefined),/尚未准备/);
+assert.throws(()=>makePlan([{text:'hello',lang:'en-US',marks:[]}],DEFAULT_SETTINGS),/中文/);
+assert.throws(()=>makePlan(Array(21).fill(words[0]),DEFAULT_SETTINGS),/20/);
+assert.equal(new Set(VOICES).size,6);assert.notEqual(audioKey('崎岖','zf_001',.85,'wasm'),audioKey('崎岖','zf_002',.85,'wasm'));
+assert.notEqual(audioKey('崎岖','zf_001',.85,'wasm'),audioKey('崎岖','zf_001',.9,'wasm'));
+console.log('PASS: experimental plan, six real voice identifiers, schedule alignment, final writing gap, validation, cache isolation. No model inference was exercised.');
+
+assert.equal(MODES.wasm.dtype,'q8');assert.equal(MODES.wasm.file,'model_quantized.onnx');assert.equal(MODES.webgpu.dtype,'fp32');assert.equal(MODES['wasm-full'].device,'wasm');assert.equal(stageTimeout('import','load'),60000);assert.equal(stageTimeout('model','load'),300000);assert.notEqual(audioKey('崎岖','zf_001',.85,'wasm'),audioKey('崎岖','zf_001',.85,'wasm-full'));console.log('PASS: explicit model modes, phase timeout policy, dtype-separated cache keys.');

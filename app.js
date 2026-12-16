@@ -2,16 +2,19 @@ import {
   DEFAULT_SETTINGS, uid, parseEntries, normalizeDb, refKey, collectWords,
   getItemsFromRefs, arrangeWords, buildSessionSteps, languageName, graphemes,
   isChineseCharacter, indicesToPrompt, clamp, prepareBankEntries, normalizeTermKey
-} from './core.js?v=0.4.1';
+} from './core.js?v=0.5.0';
 import {clampCrop} from './ocr-utils.js';
 import {isNewerVersion} from './version-utils.js';
-import {saveMusic, loadMusic, removeMusic, loadVoicePacks, saveVoicePacks} from './audio-store.js?v=0.4.1';
-import {createMusicEngine} from './music-engine.js?v=0.4.1';
-import {createSpeechEngine} from './speech-engine.js?v=0.4.1';
-import {validatePack,packKey,requiredPhrases} from './voice-pack.js?v=0.4.1';
+import {saveMusic, loadMusic, removeMusic, loadVoicePacks, saveVoicePacks} from './audio-store.js?v=0.5.0';
+import {createMusicEngine} from './music-engine.js?v=0.5.0';
+import {createSpeechEngine} from './speech-engine.js?v=0.5.0';
+import {validatePack,packKey,requiredPhrases} from './voice-pack.js?v=0.5.0';
+
+import {MODES,VOICES} from './voice-lab-core.js?v=0.5.0';
+import {readPreferences,writePreferences,readInterrupted,markJob,clearJob,createAIClient,phraseList,finalWritingGap} from './ai-voice.js?v=0.5.0';
 
 const STORAGE_KEY = 'dictation-buddy-v0.1-data'; // Keep unchanged across program updates
-const APP_VERSION = '0.4.1';
+const APP_VERSION = '0.5.0';
 const OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; // OCR only, fetched on demand
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -50,6 +53,46 @@ const musicEngine=createMusicEngine(()=>ensureAudioContext(false));
 let musicPreviewHandle=null;
 const speechEngine='speechSynthesis' in window ? createSpeechEngine(window.speechSynthesis,window.SpeechSynthesisUtterance) : null;
 let packs=[], packsReady=false;
+let aiPrefs=readPreferences(), interruptedAI=readInterrupted(), aiJob=null, aiSample=null;
+let aiTestText='崎岖', aiMessage='首次使用需联网下载模型，已生成音频可缓存。';
+const modeLabels={webgpu:'WebGPU FP32 · 339 MB', 'wasm-full':'WASM FP32 · 339 MB',wasm:'WASM Q8 · 127 MB（轻量验证）'};
+function aiPanel(){
+ const p=aiPrefs;
+ return `<section class="setting-panel"><h3 class="focus-heading">中文 AI 语音中心</h3>
+ <label class="field"><span>中文朗读引擎</span><select id="aiEngine" ${aiJob?'disabled':''}><option value="ai" ${p.engine==='ai'?'selected':''}>AI 普通话语音（推荐）</option><option value="system" ${p.engine==='system'?'selected':''}>系统语音 / 已导入录音包</option></select></label>
+ ${p.engine==='ai'?`<label class="field"><span>模型运行方式（不自动切换）</span><select id="aiBackend" ${aiJob?'disabled':''}>${Object.entries(modeLabels).map(([k,v])=>`<option value="${k}" ${p.backend===k?'selected':''}>${v}</option>`).join('')}</select></label>
+ <label class="field"><span>AI 中文音色</span><select id="aiVoice" ${aiJob?'disabled':''}>${VOICES.map((v,i)=>`<option value="${v}" ${p.voice===v?'selected':''}>${i<4?'普通话女声 0'+(i+1):'普通话男声 0'+(i-3)} · ${v}</option>`).join('')}</select></label>
+ <label class="field"><span>AI 中文语速</span><div class="range-title"><span>建议 0.85—1.00×</span><strong id="aiSpeedValue">${p.speed.toFixed(2)} ×</strong></div><input type="range" id="aiSpeed" min=".65" max="1.15" step=".05" value="${p.speed}" ${aiJob?'disabled':''}></label>
+ <label class="field"><span>试听词语（建议先试一个短词）</span><input id="aiTestText" maxlength="60" value="${esc(aiTestText)}" ${aiJob?'disabled':''}></label><div class="action-row"><button class="btn btn-subtle" data-action="ai-generate" ${aiJob?'disabled':''}>生成试听</button><button class="btn" data-action="ai-preview" ${aiSample&&!aiJob?'':'disabled'}>▶ 播放试听</button>${aiJob?'<button class="btn" data-action="ai-cancel">取消任务</button>':''}</div>
+ <p class="setting-help" id="aiMessage" role="status">${esc(aiMessage)}</p><p class="setting-help">中文音色、速度及模型单独保存；纯英文词库保持原系统语音流程。混合词库仍会切换英文系统引擎。AI 模式每轮最多100词、单个中文词语最多60字符。AI 中文音高不使用系统音高调节。试听及一轮准备结束后释放模型，减少内存占用。</p>`:'<p class="setting-help">使用下方系统音色或已导入录音包，不加载 AI 模型。</p>'}
+ ${interruptedAI?`<div class="small-note warning-note">上次 AI 任务未正常结束：${esc(modeLabels[interruptedAI.backend]||interruptedAI.backend)} · ${esc(interruptedAI.stage)}。可能是页面重载、手动退出或内存压力；保留上次所选模型，不会自动重新执行。<button class="btn btn-small" data-action="ai-dismiss">知道了</button></div>`:''}
+ <p class="setting-help">如需详细下载诊断，可进入 <a href="./voice-lab.html">语音实验室</a>。首次联网下载，语音在本机生成。</p></section>`;
+}
+function setAiMessage(msg){aiMessage=msg;const el=$('#aiMessage');if(el)el.textContent=msg;}
+function cancelAI(){const job=aiJob;if(!job)return;aiJob=null;job.client.release('已取消任务');clearJob();setAiMessage('已取消，可重新准备。');}
+function startAIJob(pref,onProgress){if(aiJob)throw Error('已有 AI 任务');const client=createAIClient({onProgress:(msg,pct,stage)=>{if(aiJob?.client!==client)return;markJob(pref,stage||'准备');onProgress(msg,pct);}});const job={client,pref};aiJob=job;markJob(pref,'开始准备');return job;}
+function endAIJob(job){job.client.release();if(aiJob===job){aiJob=null;clearJob();}}
+function toClip(x){const ctx=ensureAudioContext();if(!ctx)throw Error('设备不支持 Web Audio');const b=ctx.createBuffer(1,x.pcm.length,x.sampleRate);b.getChannelData(0).set(x.pcm);return {buffer:b,status:'ready',duration:b.duration};}
+async function generateAISample(){if(aiJob||session)return;const text=aiTestText.trim();if(!text){toast('请输入试听词语');return;}aiSample=null;const pref={...aiPrefs};const job=startAIJob(pref,msg=>setAiMessage(msg));setAiMessage('正在生成试听，保持亮屏。');render();try{const x=await job.client.generate(text,pref);if(aiJob!==job)return;aiSample=toClip(x);setAiMessage(`试听已准备 · ${aiSample.duration.toFixed(2)} 秒${x.cached?' · 命中缓存':''}。点击播放试听。`);}catch(e){if(aiJob===job)setAiMessage('生成失败：'+e.message+'。没有自动切换模型。');}finally{if(aiJob===job){endAIJob(job);render();}}}
+function previewAI(){if(!aiSample||aiJob)return;if(musicPreviewHandle)musicPreviewHandle.stop();speechEngine?.cancel();unlockAudioFromGesture();musicPreviewHandle=musicEngine.play(aiSample,db.settings.voiceVolume,()=>{musicPreviewHandle=null;},e=>{musicPreviewHandle=null;toast('试听失败：'+e.message);});}
+async function prepareAISession(s,pref){
+ const job=startAIJob(pref,msg=>{if(session===s){s.detail=msg;updatePlayer();}});
+ try{
+ const phrases=phraseList(s.steps);s.aiClips=new Map();s.aiMusic=new Map();let cached=0;
+ for(let i=0;i<phrases.length;i++){
+  if(session!==s||aiJob!==job)return;s.prepCount=i;s.prepTotal=phrases.length;s.detail=`准备第 ${i+1}/${phrases.length} 段中文语音`;updatePlayer();
+  markJob(pref,'合成 '+(i+1)+'/'+phrases.length);const x=await job.client.generate(phrases[i],pref);if(session!==s||aiJob!==job)return;s.aiClips.set(phrases[i],toClip(x));if(x.cached)cached++;s.prepCount=i+1;
+ }
+ // Release the inference worker before decoding music/playing the prepared buffers.
+ job.client.release();
+ for(const step of s.steps.filter(x=>x.type==='jingle')){if(session!==s||aiJob!==job)return;s.detail='正在准备 '+(step.kind==='intro'?'OP':'EP')+' 音乐';updatePlayer();const clip=currentMusic(step.kind)||{url:new URL('./assets/audio/'+(step.kind==='intro'?'Dir_OP.mp3':'Dir_EP.mp3'),import.meta.url).href};const b=await musicEngine.prepare(clip);if(session!==s||aiJob!==job)return;s.aiMusic.set(step.kind,{buffer:b,status:'ready',duration:b.duration});}
+ if(session!==s||aiJob!==job)return;s.preparing=false;s.aiReady=true;s.detail=`${phrases.length} 段中文语音已就绪（${cached} 段来自缓存），音乐已准备。`;updatePlayer();
+ }catch(e){if(session===s&&aiJob===job){s.preparing=false;s.aiError=e.message;s.aiClips?.clear();s.aiMusic?.clear();updatePlayer();}}
+ finally{if(aiJob===job)endAIJob(job);}
+}
+function renderAIPreparation(s){return `<div class="page-header"><div><div class="eyebrow">AI DICTATION</div><h1 class="page-title">${s.aiError?'音频准备失败':s.aiReady?'准备完成':'准备听写音频'}</h1><p class="page-description">${esc(s.sourceName)} · ${s.words.length} 词 · ${esc(modeLabels[s.aiPref.backend])} · ${esc(s.aiPref.voice)}</p></div><button class="btn btn-small" data-action="stop-play">返回</button></div><section class="setting-panel"><h3>${s.aiError?'未开始播报':s.aiReady?'可以开始听写':'正在预生成，请保持亮屏'}</h3><p class="subtext" role="status">${esc(s.aiError||s.detail||'正在准备模型')}</p><progress style="width:100%" max="${s.prepTotal||1}" value="${s.prepCount||0}"></progress><p class="setting-help">${s.aiError?'未切换模型、未跳过任何词语。已成功缓存的语音可在重试时复用。':s.aiReady?'中文语音和音乐均已准备好；点击开始后不再运行 AI 模型。':'首次加载模型较慢。准备过程中不播放开场音乐。'}</p><div class="action-row">${s.aiReady?'<button class="btn btn-primary btn-wide" data-action="ai-start-ready">▶ 开始听写</button>':s.aiError?'<button class="btn btn-primary" data-action="restart-play">重新准备</button><button class="btn" data-action="stop-play">返回调整模型</button>':'<button class="btn" data-action="stop-play">取消准备</button>'}</div></section>`;}
+function startPreparedAI(){const s=session;if(!s?.aiReady||s.preparing)return;unlockAudioFromGesture();if(s.steps.some(x=>x.type==='say'&&x.lang==='en-US'))speechEngine?.warm();s.aiReady=false;s.paused=false;render();executeStep();}
+
 function chosenPack(){return packs.find(p=>p.id===db.settings.zhPack)||null;}
 const auditionText='崎岖，震耳欲聋，失魂落魄。';
 function packPanel(){
@@ -172,6 +215,7 @@ function closeModal() {
   editorContext = null;
 }
 function setTab(next) {
+  if(aiJob&&!session&&next!=='practice')cancelAI();
   if (session && next !== 'practice') stopPlayback();
   tab = next;
   window.scrollTo({top:0,behavior:'instant'});
@@ -275,7 +319,7 @@ function settingsMini() {
 function voiceFineTunePanel() {
   const a=db.settings;
   return `<section class="setting-panel" id="voiceTunePanel">
-    <h3 class="focus-heading">⑤ 发音选择与清晰度微调</h3>
+    <h3 class="focus-heading">系统语音与英文设置</h3>
     <p class="subtext">先试听再选音色；中文和英文分别调整，修改后自动保存。优先推荐较慢、自然的读音。</p>
     <div class="action-row tune-presets"><button type="button" class="btn btn-subtle" data-action="voice-preset" data-preset="clear">清晰慢速（推荐）</button><button type="button" class="btn" data-action="voice-preset" data-preset="natural">自然速度</button></div>
     ${packPanel()}
@@ -325,8 +369,8 @@ function renderPractice() {
   if(!db.banks.length) return html+`<div class="empty"><div class="empty-symbol">◉</div><h3>没有可播报的词语</h3><p>请先创建一份词库。</p><button class="btn btn-primary" data-action="open-import">导入词语</button></div>`;
   html+=`<section class="setting-panel"><h3>听写内容</h3><label class="field"><span>选择来源</span><select id="practiceSource">${sourceOptions(current)}</select><small class="hint">${words.length} 个词语准备就绪；混合词库时会为每个词选择对应语言。</small></label></section>`;
   html+=settingsMini();
-  html+=voiceFineTunePanel()+ceremonyPanel();
-  html+=`<button class="btn btn-primary btn-wide" style="min-height:56px;font-size:16px" data-action="start-play" ${words.length?'':'disabled'}>▶ 开始播报 ${words.length} 个词语</button><div class="small-note">点击开始后先播放提示音并宣布开始。首次播放需要点击按钮授权声音。请把 iPhone 保持亮屏、网页保持前台，语音效果受系统可用音色影响。</div>`;
+  html+=aiPanel()+voiceFineTunePanel()+ceremonyPanel();
+  html+=`<button class="btn btn-primary btn-wide" style="min-height:56px;font-size:16px" data-action="start-play" ${words.length&&!aiJob?'':'disabled'}>▶ ${aiPrefs.engine==='ai'&&words.some(w=>w.lang==='zh-CN')?'准备本轮音频':'开始播报'} · ${words.length} 个词语</button><div class="small-note">点击开始后先播放提示音并宣布开始。首次播放需要点击按钮授权声音。请把 iPhone 保持亮屏、网页保持前台，AI 模式先准备音频，再由你点击开始；系统模式直接播放。</div>`;
   return html;
 }
 function currentWordIndex(s) {
@@ -335,6 +379,7 @@ function currentWordIndex(s) {
 }
 function renderPlayer(){
   const s=session;
+  if(s.preparing||s.aiReady||s.aiError)return renderAIPreparation(s);
   const completed=s.finished;
   const idx=currentWordIndex(s);
   const item=s.words[idx];
@@ -699,11 +744,21 @@ function addDemo(){
 
 function selectedWords(){return collectWords(db,source??defaultSource(),allSelectedRefs());}
 function beginPlayback() {
-  if(!('speechSynthesis' in window)){toast('这个浏览器不支持语音合成。请改用 Safari。');return;}
+  if(aiJob)return;
   const sourceToUse=source??defaultSource();
   const words=arrangeWords(collectWords(db,sourceToUse,allSelectedRefs()),db.settings);
   if(!words.length){toast('当前来源没有词语，请先添加或勾选。');return;}
   const steps=buildSessionSteps(words,db.settings);
+  const useAI=aiPrefs.engine==='ai'&&words.some(w=>w.lang==='zh-CN');
+  if(!useAI||words.some(w=>w.lang==='en-US')){if(!speechEngine){toast('当前范围需要系统语音，但浏览器不支持。');return;}}
+  if(useAI){
+    if(words.length>100){toast('AI 每轮最多100词，以控制手机内存。请缩小范围或使用系统语音。');return;}
+    if(words.some(w=>w.lang==='zh-CN'&&w.text.length>60)){toast('AI 单个中文词语最多60字符，请拆分长文本。');return;}
+    stopPlayback(false);if(musicPreviewHandle){musicPreviewHandle.stop();musicPreviewHandle=null;}
+    unlockAudioFromGesture();finalWritingGap(steps,db.settings);
+    const pref={...aiPrefs};session={words,pack:null,steps,stepIndex:0,paused:true,finished:false,revealed:!db.settings.hideAnswers,playToken:0,timer:0,watchdog:0,sourceName:sourceLabel(sourceToUse),musicHandle:null,cueNodes:[],aiPref:pref,preparing:true,prepCount:0,prepTotal:phraseList(steps).length};
+    render();void prepareAISession(session,pref);return;
+  }
   const pack=chosenPack();
   if(db.settings.zhPack && !pack){toast('所选语音包未就绪或已丢失，请重新选用');return;}
   if(pack){const missing=requiredPhrases(steps).filter(t=>!pack.clips.has(t));if(missing.length){toast('语音包缺少 '+missing.length+' 段（如 '+missing[0]+'），请补齐或切回系统语音。');return;}}
@@ -726,7 +781,7 @@ function cancelCue(s){
 function cancelTimers(s){if(!s)return;clearTimeout(s.timer);clearTimeout(s.watchdog);s.timer=0;s.watchdog=0;if(s.speechHandle){s.speechHandle.stop();s.speechHandle=null;}cancelCue(s);}
 function stopPlayback(shouldRender=true){
   const s=session;
-  if(s){s.playToken++;cancelTimers(s);session=null;}
+  if(s){s.playToken++;cancelTimers(s);session=null;if(s.preparing)cancelAI();s.aiClips?.clear();s.aiMusic?.clear();}
   speechEngine?.cancel();
   if(shouldRender)render();
 }
@@ -813,8 +868,9 @@ function executeStep(){
   const failed=err=>{if(!valid())return;cancelTimers(s);s.paused=true;s.problem=err?.message||'语音播放失败';updatePlayer();toast(s.problem+'；点击继续重读本段。');};
   s.problem='';updatePlayer();
   if(step.type==='wait'){s.timer=setTimeout(advance,step.duration);return;}
-  if(step.type==='jingle'){try{playCue(s,step.kind,advance);}catch(e){toast('音乐无法播放，将继续提示语。');advance();}return;}
+  if(step.type==='jingle'){if(s.aiPref){const clip=s.aiMusic?.get(step.kind);if(!clip){failed(Error('准备好的音乐缺失'));return;}s.musicHandle=musicEngine.play(clip,db.settings.jingleVolume,advance,failed);return;}try{playCue(s,step.kind,advance);}catch(e){toast('音乐无法播放，将继续提示语。');advance();}return;}
   try{
+    if(s.aiPref&&step.lang==='zh-CN'){const clip=s.aiClips?.get(step.text);if(!clip){failed(Error('本段 AI 音频缺失'));return;}s.musicHandle=musicEngine.play(clip,db.settings.voiceVolume,advance,failed);return;}
     const clip=step.lang==='zh-CN'?s.pack?.clips.get(packKey(step.text)):null;
     if(clip){s.musicHandle=musicEngine.play(clip,db.settings.voiceVolume,advance,failed,db.settings.rateZh);}
     else{s.speechHandle=speakOnce(step.text,step.lang,advance,failed);}
@@ -832,7 +888,7 @@ function pausePlayback(){
 function resumePlayback(){
   if(!session||session.finished)return;
   unlockAudioFromGesture();
-  if(session.steps[session.stepIndex]?.type==='jingle' && session.steps.some(x=>x.type==='say'&&(!session.pack||x.lang!=='zh-CN')))speechEngine?.warm();
+  if(!session.aiPref&&session.steps[session.stepIndex]?.type==='jingle' && session.steps.some(x=>x.type==='say'&&(!session.pack||x.lang!=='zh-CN')))speechEngine?.warm();
   session.paused=false;executeStep();
 }
 function jumpWord(delta,absolute=false){
@@ -1163,6 +1219,11 @@ function handleAction(button) {
       const temp={timer:0,cueNodes:[]};unlockAudioFromGesture();playCue(temp,'intro',()=>{});
       break;
     }
+    case 'ai-generate':void generateAISample();break;
+    case 'ai-preview':previewAI();break;
+    case 'ai-cancel':cancelAI();render();break;
+    case 'ai-dismiss':interruptedAI=null;clearJob();render();break;
+    case 'ai-start-ready':startPreparedAI();break;
     case 'start-play':beginPlayback();break;
     case 'stop-play':stopPlayback();break;
     case 'toggle-pause':if(session?.paused)resumePlayback();else pausePlayback();break;
@@ -1198,6 +1259,7 @@ $('#quickHelp').addEventListener('click',()=>modal('使用方法',`<ol class="he
   <li><strong>备份：</strong>定期到“设置”导出 JSON，换手机时导入即可恢复词库。</li></ol><div class="small-note">建议在 Safari 中使用，并保持屏幕常亮。锁屏或后台播报不保证可靠。</div><button class="btn btn-primary btn-wide" data-action="close-modal">知道了</button>`));
 document.addEventListener('change',event=>{
   const target=event.target;
+  if(['aiEngine','aiBackend','aiVoice','aiSpeed'].includes(target.id)){const key={aiEngine:'engine',aiBackend:'backend',aiVoice:'voice',aiSpeed:'speed'}[target.id];aiPrefs[key]=key==='speed'?Number(target.value):target.value;aiSample=null;if(!writePreferences(aiPrefs))toast('无法保存 AI 设置，请检查本机存储。');setAiMessage('设置已保存；请重新生成试听。');render();return;}
   if(target.classList.contains('item-checkbox')){
     const key=refKey(target.dataset.bank,target.dataset.item);
     target.checked?selected.add(key):selected.delete(key);
@@ -1230,6 +1292,8 @@ document.addEventListener('change',event=>{
 });
 document.addEventListener('input',event=>{
   const target=event.target;
+  if(target.id==='aiTestText'){aiTestText=target.value;aiSample=null;const btn=$('[data-action=ai-preview]');if(btn)btn.disabled=true;return;}
+  if(target.id==='aiSpeed'){const el=$('#aiSpeedValue');if(el)el.textContent=Number(target.value).toFixed(2)+' ×';return;}
   if(target.id==='importText'){refreshImportPreview();return;}
   if(target.dataset.reviewText){updateReviewText(target.dataset.reviewText,target.value);return;}
   if(target.id==='editorText'){

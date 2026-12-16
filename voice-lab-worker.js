@@ -1,5 +1,5 @@
 // The worker never sends dictation text to a remote synthesis service.
-import {MODEL,VOICES,CDN,HUB,MODES} from './voice-lab-core.js?v=0.4.1';
+import {MODEL,VOICES,CDN,HUB,MODES} from './voice-lab-core.js?v=0.5.0';
 let tts=null, busy=false;
 self.onmessage=async({data:m})=>{
  if(busy){self.postMessage({id:m.id,error:'引擎正在工作'});return;}
