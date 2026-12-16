@@ -1,46 +1,22 @@
-# 听写小助手 V0.4.0 — 独立中文 AI 语音验证版
+# 听写小助手 V0.4.1 — AI 模型加载诊断版
 
-## 本版定位
+继承 V0.4.0，原有词库、手动录入、正式听写功能和 OP/EP 保留。仅调整独立 AI 语音实验室及版本更新。原词库数据键不变。
 
-在原 V0.3.9 基础上新增 `voice-lab.html`，首页顶部可进入「AI 中文语音实验室」。原有听写播放器、手动录入、词库、组合、数据键、OCR 功能不改业务逻辑。旧程序仍使用其原有系统语音/录音包。实验页仅只读访问原有中文词库和组合，不写入词库数据。
+## 更新与本次测试
 
-这是技术验证候选，不是已经完成真实模型推理验收的正式版。六个音色是上游真实编号，不是系统音色别名，也不是已经人工筛选的最佳声音。
+1. 导出词库备份。解压 ZIP，将文件覆盖上传到原 GitHub Pages 仓库根目录，保留目录结构（尤其 assets/audio）。等待部署后检查更新，确认首页和实验室均显示 V0.4.1。不清除 Safari 数据、不卸载主屏幕应用。
+2. Wi-Fi、亮屏、前台，进入「AI 中文语音实验室」。保持默认 WASM Q8，先点「资源连接检测」。该检测读取运行库入口、模型 config、选定音色文件及模型文件的 HTTP HEAD；不是完整模型下载，也不证明依赖和推理可用。HEAD 可能因服务器策略失败，不能单独判定模型不可达。
+3. 若小文件检测成功，点「加载 AI 模型」。注意下方日志：Worker 启动、运行库 import、模型文件与下载进度、初始化。加载后先生成单个词「崎岖」并试听。如果失败，复制完整日志，不要反复下载多个大模型。
+4. WASM Q8 单模型约 127 MB，为兼容性实验；模型作者不推荐该精度作为质量方案。若加载成功但静音、错误或读音不佳，尝试 WebGPU FP32（339 MB，上游推荐；若 Worker adapter 不可用则不能用）或 WASM FP32（339 MB，耗时及内存压力更大），一次仅运行一种模式。FP16 暂时移除，因为上游记录了浏览器静音问题。切换时释放旧 Worker。
+5. 新日志记录阶段和最后进展；运行库/GPU 无进展 60 秒、模型阶段无进展 300 秒、加载任务总上限 15 分钟。不是承诺耗时。可取消。合成仍单独超时。缓存按模式区分，避免旧 FP16 与新 FP32 混用。通过首词试听后再做连续听写测试。
 
-## 更新方式
+## 限制与测试状态
 
-1. 原工具设置页导出词库 JSON 备份。
-2. 解压本 ZIP，将解压后的网页程序和 `assets` 目录覆盖上传到原 GitHub Pages 仓库根目录。务必包含 `voice-lab.html`、`voice-lab.js`、`voice-lab-core.js`、`voice-lab-worker.js`、`voice-lab.css`、`sw.js` 和 `version.json`。保留文件夹结构。`voice-tools` 是可选的电脑工具，`.mjs` 是测试文件；均不影响网页运行。
-3. 等 Pages 部署完毕，从原网址的设置检查更新。确认首页 v0.4.0；点击顶部「AI 中文语音实验室」。也可在原网页目录的网址后加 `voice-lab.html` 直接进入。
-4. 无须删除主屏幕 App，不要清除 Safari 网站数据。
+运行库固定为 @uzen/kokoro-js 1.2.4，经 esm.sh 动态导入；模型从 Hugging Face 下载，词语在本机推理，无云 TTS/API 密钥。程序没有内置模型。当前环境无法解析 esm.sh 域名，因此未验证网络下载、真实推理、音色和 iPhone 兼容性。此次交付是诊断候选，不保证解决实机超时，不应替换正式系统语音播放器。测试通过：旧业务逻辑、模拟播放、实验时间轴、模式及超时规则、缓存键、JS 语法。没有进行真实模型推理。
 
-## 推荐测试顺序（iPhone Safari）
+上游：
+- https://github.com/uzen-zone/kokoro-js/blob/main/README-zh.md
+- https://huggingface.co/onnx-community/Kokoro-82M-v1.1-zh-ONNX/tree/main/onnx
+- https://huggingface.co/docs/transformers.js/index
 
-- 建议连接 Wi-Fi、保持亮屏、前台。默认 WebGPU（若不可见自动选 WASM），首次需获取运行库、模型和音色资源，模型可能数百 MB；WASM 使用 FP32 模型，单模型约 339 MB。若 WebGPU 加载失败，释放模型后改用 WASM；若设备内存不足，停止实验，继续使用旧听写页。
-- 点击「加载 AI 模型」，查看进度和错误。出现模型就绪后选择女声 zf_001，输入「崎岖」，点击「生成试听音频」，生成后点击「播放试听」。不要一次测试大量词语。
-- 更换女声 zf_002、zf_003、zf_004 或男声 zm_009、zm_010，分别生成同一个词比较。语速初始 0.85，可从 0.65 调到 1.15。
-- 试一组两个词（可读取原词库的拼音标记），每词 2 遍，重复间隔 1 秒，书写 5 秒。点击「准备本轮全部音频」，待全部语音及 OP/EP 已解码才会开放「开始听写」。开始后不再调用模型，不使用系统语音：OP 完整播放 → 开始语音 → 词语/拼音提示 → 留足最后书写时间 → EP 完整播放 → 结束语音。暂停、继续、停止可测；停止后可重新开始。
-- 缓存按模型、运行方式、真实音色、语速及词语区分，重复词只生成一次。已生成 PCM 尝试存入独立 Cache Storage（最多100条）；同一设置和词语有望离线重用，浏览器可能回收缓存。首次下载及运行库/模型跨重启离线可用性尚未验收。不能保证离线新增词语。实验页只允许1–20个中文词，每词最多60字符。英语及混合组合继续用原听写页。
-- 失败时复制诊断日志（不包含原词库内容），记录手机型号、iOS 版本、所选 WebGPU/WASM、显示的失败阶段。没有偷偷切回系统音色。可取消任务和释放模型，不会删词库。
-
-## 资源与技术说明
-
-运行库：@uzen/kokoro-js 1.2.4（Apache-2.0），从 esm.sh 动态导入；模型 onnx-community/Kokoro-82M-v1.1-zh-ONNX（Apache-2.0），从 Hugging Face 获取，voicePath 指向其 voices 目录。独立 Worker 中调用 `KokoroTTS.from_pretrained` 和 `generate`，生成 Float32 PCM。模型未打包，不需要账号、密钥或服务器；第三方资源下载需要网络可达。词语不作为网络 TTS 请求发送。CDN 与模型加载联调尚未验证；部署在公开仓库前请确认 OP/EP 音乐具备你所需的发布权利。
-
-- https://github.com/uzen-zone/kokoro-js
-- https://www.npmjs.com/package/@uzen/kokoro-js
-- https://huggingface.co/onnx-community/Kokoro-82M-v1.1-zh-ONNX
-- https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_1.html
-
-## 验证结果
-
-通过：旧版业务和模拟播放事件测试；新页面 JavaScript 语法检查；新计划构建、六个真实音色编号、间隔和音乐次序、缺失音频拒绝、最终书写等待及缓存键隔离测试。实际浏览器自动化尝试被当前环境的浏览器访问策略阻断，真实模型下载也因当前环境网络不可用未完成；没有进行真实合成、音质评估或 iPhone 实机测试。正式整合的前提是实机成功加载、生成、试听、连续播报，且音色质量令人满意。
-
-测试命令（可选，电脑 Node.js 22）：
-
-```
-node --experimental-default-type=module tests.mjs
-node --experimental-default-type=module playback-tests.mjs
-node --experimental-default-type=module voice-lab-tests.mjs
-```
-
-旧版详细操作参见 `README-V0.3.9.md`。
+旧版详细功能见 README-V0.3.9.md；原 V0.4.0 测试说明见 README-V0.4.0.md。上传公开仓库前请确认两首音乐具有相应发布权利。

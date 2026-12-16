@@ -1,6 +1,6 @@
 // Versioned application shell; the user's word library remains exclusively in localStorage.
-const CACHE = 'dictation-buddy-v0.4.0';
-const SHELL = ['./', './index.html', './manual.html', './voice-lab.html', './voice-lab.js', './voice-lab-core.js', './voice-lab.css', './voice-lab-worker.js', './styles.css?v=0.4.0', './app.js?v=0.4.0', './core.js?v=0.4.0', './core.js', './ocr-utils.js', './version-utils.js', './audio-store.js?v=0.4.0', './music-engine.js?v=0.4.0', './speech-engine.js?v=0.4.0', './voice-pack.js?v=0.4.0', './manifest.webmanifest', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/audio/Dir_OP.mp3', './assets/audio/Dir_EP.mp3'];
+const CACHE = 'dictation-buddy-v0.4.1';
+const SHELL = ['./', './index.html', './manual.html', './voice-lab.html', './voice-lab.js?v=0.4.1', './voice-lab-core.js?v=0.4.1', './voice-lab.css?v=0.4.1', './voice-lab-worker.js?v=0.4.1', './styles.css?v=0.4.1', './app.js?v=0.4.1', './core.js?v=0.4.1', './core.js', './ocr-utils.js', './version-utils.js', './audio-store.js?v=0.4.1', './music-engine.js?v=0.4.1', './speech-engine.js?v=0.4.1', './voice-pack.js?v=0.4.1', './manifest.webmanifest', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/audio/Dir_OP.mp3', './assets/audio/Dir_EP.mp3'];
 self.addEventListener('install', event => {
   event.waitUntil((async()=>{
     await (await caches.open(CACHE)).addAll(SHELL);
