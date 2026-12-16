@@ -2,16 +2,16 @@ import {
   DEFAULT_SETTINGS, uid, parseEntries, normalizeDb, refKey, collectWords,
   getItemsFromRefs, arrangeWords, buildSessionSteps, languageName, graphemes,
   isChineseCharacter, indicesToPrompt, clamp, prepareBankEntries, normalizeTermKey
-} from './core.js?v=0.3.9';
+} from './core.js?v=0.4.0';
 import {clampCrop} from './ocr-utils.js';
 import {isNewerVersion} from './version-utils.js';
-import {saveMusic, loadMusic, removeMusic, loadVoicePacks, saveVoicePacks} from './audio-store.js?v=0.3.9';
-import {createMusicEngine} from './music-engine.js?v=0.3.9';
-import {createSpeechEngine} from './speech-engine.js?v=0.3.9';
-import {validatePack,packKey,requiredPhrases} from './voice-pack.js?v=0.3.9';
+import {saveMusic, loadMusic, removeMusic, loadVoicePacks, saveVoicePacks} from './audio-store.js?v=0.4.0';
+import {createMusicEngine} from './music-engine.js?v=0.4.0';
+import {createSpeechEngine} from './speech-engine.js?v=0.4.0';
+import {validatePack,packKey,requiredPhrases} from './voice-pack.js?v=0.4.0';
 
 const STORAGE_KEY = 'dictation-buddy-v0.1-data'; // Keep unchanged across program updates
-const APP_VERSION = '0.3.9';
+const APP_VERSION = '0.4.0';
 const OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; // OCR only, fetched on demand
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];

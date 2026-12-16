@@ -1,6 +1,6 @@
 // Versioned application shell; the user's word library remains exclusively in localStorage.
-const CACHE = 'dictation-buddy-v0.3.9';
-const SHELL = ['./', './index.html', './manual.html', './styles.css?v=0.3.9', './app.js?v=0.3.9', './core.js?v=0.3.9', './core.js', './ocr-utils.js', './version-utils.js', './audio-store.js?v=0.3.9', './music-engine.js?v=0.3.9', './speech-engine.js?v=0.3.9', './voice-pack.js?v=0.3.9', './manifest.webmanifest', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/audio/Dir_OP.mp3', './assets/audio/Dir_EP.mp3'];
+const CACHE = 'dictation-buddy-v0.4.0';
+const SHELL = ['./', './index.html', './manual.html', './voice-lab.html', './voice-lab.js', './voice-lab-core.js', './voice-lab.css', './voice-lab-worker.js', './styles.css?v=0.4.0', './app.js?v=0.4.0', './core.js?v=0.4.0', './core.js', './ocr-utils.js', './version-utils.js', './audio-store.js?v=0.4.0', './music-engine.js?v=0.4.0', './speech-engine.js?v=0.4.0', './voice-pack.js?v=0.4.0', './manifest.webmanifest', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/audio/Dir_OP.mp3', './assets/audio/Dir_EP.mp3'];
 self.addEventListener('install', event => {
   event.waitUntil((async()=>{
     await (await caches.open(CACHE)).addAll(SHELL);
@@ -26,7 +26,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(fetch(req,{cache:'no-store'}));return;
   }
   if(req.mode==='navigate'){
-    event.respondWith(fetch(req).then(res=>{if(res.ok){const clone=res.clone();caches.open(CACHE).then(cache=>cache.put(url.pathname.endsWith('/manual.html')?'./manual.html':'./index.html',clone));}return res;}).catch(()=>caches.match(url.pathname.endsWith('/manual.html')?'./manual.html':'./index.html')));
+    event.respondWith(fetch(req).then(res=>{if(res.ok){const clone=res.clone();caches.open(CACHE).then(cache=>cache.put(url.pathname.endsWith('/voice-lab.html')?'./voice-lab.html':url.pathname.endsWith('/manual.html')?'./manual.html':'./index.html',clone));}return res;}).catch(()=>caches.match(url.pathname.endsWith('/voice-lab.html')?'./voice-lab.html':url.pathname.endsWith('/manual.html')?'./manual.html':'./index.html')));
     return;
   }
   event.respondWith(caches.match(req).then(cached=>cached||fetch(req).then(res=>{
