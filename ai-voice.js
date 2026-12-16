@@ -1,4 +1,4 @@
-import {MODES,VOICES,audioKey,stageTimeout} from './voice-lab-core.js?v=0.6.1';
+import {MODES,VOICES,audioKey,stageTimeout} from './voice-lab-core.js?v=0.6.2';
 export const PREF_KEY='dictation-ai-preferences-v1', JOB_KEY='dictation-ai-job-v1';
 const CACHE='dictation-aishell3-pcm-v1';
 export function readPreferences(store=globalThis.localStorage){
@@ -13,7 +13,7 @@ export function validPcm(x){return x?.pcm instanceof Float32Array&&x.pcm.length>
 export function phraseList(steps){return [...new Set(steps.filter(s=>s.type==='say'&&s.lang==='zh-CN').map(s=>s.text))];}
 export function finalWritingGap(steps,settings){const i=steps.findIndex(s=>s.phase==='outro'&&s.type==='wait');if(i>=0)steps[i]={...steps[i],duration:Math.round(settings.wordGap*1000)};return steps;}
 async function cacheAddress(key){const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key));return new URL('./voice-lab-cache/'+Array.from(new Uint8Array(d),b=>b.toString(16).padStart(2,'0')).join(''),location.href).href;}
-export function createAIClient({onProgress=()=>{},workerFactory=()=>new Worker('./voice-lab-worker.js?v=0.6.1',{type:'classic'})}={}){
+export function createAIClient({onProgress=()=>{},workerFactory=()=>new Worker('./voice-lab-worker.js?v=0.6.2',{type:'classic'})}={}){
  let worker=null,pending=null,sequence=0,ready=null,epoch=0;
  function release(reason='已释放模型'){epoch++;const p=pending;pending=null;if(p){clearTimeout(p.timer);clearTimeout(p.hard);p.reject(Error(reason));}worker?.terminate();worker=null;ready=null;}
  function request(type,payload){if(pending)throw Error('已有任务运行');if(!worker){worker=workerFactory();worker.onmessage=({data:m})=>{const p=pending;if(!p||p.id!==m.id)return;if(m.progress){p.arm(m.stage,m.progress);onProgress(m.progress,m.percent,m.stage);return;}pending=null;clearTimeout(p.timer);clearTimeout(p.hard);m.error?p.reject(Error(m.error)):p.resolve(m.result);};worker.onerror=e=>release('Worker 异常：'+(e.message||'运行中断'));worker.onmessageerror=()=>release('Worker 返回数据异常');}

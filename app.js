@@ -1,23 +1,23 @@
-import {buildNativeTask,shortcutUrl} from './native-task.js?v=0.6.1';
+import {buildNativeTask,shortcutUrl} from './native-task.js?v=0.6.2';
 import {
   DEFAULT_SETTINGS, uid, parseEntries, normalizeDb, refKey, collectWords,
   getItemsFromRefs, arrangeWords, buildSessionSteps, languageName, graphemes,
   isChineseCharacter, indicesToPrompt, clamp, prepareBankEntries, normalizeTermKey
-} from './core.js?v=0.6.1';
+} from './core.js?v=0.6.2';
 import {clampCrop} from './ocr-utils.js';
 import {isNewerVersion} from './version-utils.js';
-import {saveMusic, loadMusic, removeMusic, loadVoicePacks, saveVoicePacks} from './audio-store.js?v=0.6.1';
-import {createMusicEngine} from './music-engine.js?v=0.6.1';
-import {createSpeechEngine} from './speech-engine.js?v=0.6.1';
-import {validatePack,packKey,requiredPhrases} from './voice-pack.js?v=0.6.1';
+import {saveMusic, loadMusic, removeMusic, loadVoicePacks, saveVoicePacks} from './audio-store.js?v=0.6.2';
+import {createMusicEngine} from './music-engine.js?v=0.6.2';
+import {createSpeechEngine} from './speech-engine.js?v=0.6.2';
+import {validatePack,packKey,requiredPhrases} from './voice-pack.js?v=0.6.2';
 
-import {MODES,VOICES} from './voice-lab-core.js?v=0.6.1';
-import {readPreferences,writePreferences,readInterrupted,markJob,clearJob,createAIClient,phraseList,finalWritingGap} from './ai-voice.js?v=0.6.1';
+import {MODES,VOICES} from './voice-lab-core.js?v=0.6.2';
+import {readPreferences,writePreferences,readInterrupted,markJob,clearJob,createAIClient,phraseList,finalWritingGap} from './ai-voice.js?v=0.6.2';
 
-import {readRound,writeRound,clearRound,snapshotRound,MODEL_BATCH} from './ai-recovery.js?v=0.6.1';
+import {readRound,writeRound,clearRound,snapshotRound,MODEL_BATCH} from './ai-recovery.js?v=0.6.2';
 
 const STORAGE_KEY = 'dictation-buddy-v0.1-data'; // Keep unchanged across program updates
-const APP_VERSION = '0.6.1';
+const APP_VERSION = '0.6.2';
 const OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; // OCR only, fetched on demand
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];

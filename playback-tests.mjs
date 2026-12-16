@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {createSpeechEngine} from './speech-engine.js';
+import {createMusicEngine} from './music-engine.js';
+import {validatePack,requiredPhrases} from './voice-pack.js';
+import {buildSessionSteps,normalizeDb} from './core.js';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+class U{constructor(text){this.text=text;}}
+let utterances=[],mode='normal',ends=0,errs=0;
+const synth={paused:false,cancel(){},resume(){this.paused=false;},speak(u){utterances.push(u);if(u.volume===0){setTimeout(()=>u.onend?.(),1);return;}if(mode==='normal'){setTimeout(()=>u.onstart?.(),1);setTimeout(()=>u.onend?.(),4);}if(mode==='interrupted'){setTimeout(()=>u.onstart?.(),1);setTimeout(()=>u.onerror?.({error:'interrupted'}),4);}}};
+const e=createSpeechEngine(synth,U,{startMs:15,retryMs:5});
+e.warm();await sleep(6);assert.equal(utterances[0].volume,0);
+e.play('词语',{rate:.8},()=>ends++,()=>errs++);await sleep(12);assert.equal(ends,1);assert.equal(errs,0);
+mode='none';let n=utterances.length;e.play('未启动',{rate:.8},()=>ends++,()=>errs++);await sleep(55);assert.equal(utterances.length-n,2);assert.equal(ends,1);assert.equal(errs,1);
+mode='interrupted';n=utterances.length;e.play('中断',{rate:.8},()=>ends++,()=>errs++);await sleep(15);assert.equal(utterances.length-n,1);assert.equal(errs,2);assert.equal(ends,1);
+mode='normal';const handle=e.play('取消',{rate:.8},()=>ends++,()=>errs++);handle.stop();await sleep(12);assert.equal(ends,1);assert.equal(errs,2);
+let node;let recordedRate;const ctx={state:'running',createBufferSource(){node={playbackRate:{value:1},connect(){},disconnect(){},start(){recordedRate=this.playbackRate.value;setTimeout(()=>this.onended?.(),4);},stop(){}};return node;},createGain(){return {gain:{},connect(){},disconnect(){}};}};
+const m=createMusicEngine(()=>ctx);let seq=[];m.play({buffer:{duration:1}},.38,()=>seq.push('music-ended'),()=>seq.push('error'),.8);assert.deepEqual(seq,[]);await sleep(15);assert.deepEqual(seq,['music-ended']);assert.equal(recordedRate,.8);
+let wav=Buffer.alloc(46);wav.write('RIFF',0);wav.write('WAVE',8);let raw={format:'dictation-buddy-voice-pack-v1',name:'test',clips:[{text:'苹果',audio:wav.toString('base64'),mime:'audio/wav'}]};let pack=validatePack(raw);assert.ok(pack.clips.get('苹果').blob instanceof Blob);assert.throws(()=>validatePack({...raw,clips:[...raw.clips,...raw.clips]}));assert.throws(()=>validatePack({...raw,clips:[{...raw.clips[0],audio:'@@@@'}]}));
+const settings=normalizeDb({settings:{zhPack:'p'}}).settings;assert.equal(settings.zhPack,'p');const phrases=requiredPhrases(buildSessionSteps([{text:'苹果',lang:'zh-CN',marks:[0]}],settings));assert.equal(phrases.length,4);assert.ok(phrases.includes('请写出第1个字的拼音。'));assert.equal(phrases.filter(x=>!pack.clips.has(x)).length,3);
+console.log('PASS speech warmup, normal end, bounded start retry, interruption without skipping, cancellation, music end/rate, pack validation and coverage');

@@ -1,6 +1,25 @@
 /* Classic Worker for the browser-ready Sherpa-ONNX AISHELL3 package. No text is sent to a synthesis server. */
 const BASE='https://huggingface.co/datasets/jiangzhuo9357/sherpa-onnx-tts-models/resolve/78c1763a49e3833a2e85d92261973816105fd2a7/wasm-icefall-zh-aishell3/';
 var Module;
+// Download real JavaScript bytes, rather than depending on cross-origin importScripts redirects.
+async function fetchScript(file,report){
+ report('script-fetch',`GET ${file} · 下载脚本正文`);
+ let response;try{response=await fetch(BASE+file,{mode:'cors',credentials:'omit',cache:'default'});}catch(e){throw Error(`${file} GET 失败：${e?.message||e}`);}
+ if(!response.ok)throw Error(`${file} HTTP ${response.status}`);
+ const type=response.headers.get('content-type')||'';
+ if(/text\/html/i.test(type))throw Error(`${file} 返回 HTML 而不是 JavaScript`);
+ let bytes;try{bytes=await response.arrayBuffer();}catch(e){throw Error(`${file} 正文读取失败：${e?.message||e}`);}
+ if(!bytes.byteLength||bytes.byteLength>5*1024*1024)throw Error(`${file} 脚本大小异常：${bytes.byteLength} 字节`);
+ const prefix=new TextDecoder().decode(bytes.slice(0,512)).trimStart();
+ if(/^<(?:!doctype|html|head|body|\?xml)/i.test(prefix)||/^version https:\/\/git-lfs.github.com/i.test(prefix))throw Error(`${file} 返回网页或 LFS 指针，不是 JavaScript`);
+ report('script-fetch',`${file} 正文已下载 · ${bytes.byteLength} 字节 · ${type||'未提供 MIME'}`);
+ return URL.createObjectURL(new Blob([bytes],{type:'text/javascript'}));
+}
+function executeScript(url,file,report){
+ report('script-exec',`执行本机脚本 ${file}`);
+ try{importScripts(url);}catch(e){throw Error(`${file} 本机脚本执行失败：${e?.message||e}`);}
+ report('script-exec',`${file} 执行完成`);
+}
 let tts=null,busy=false;
 async function init(report){
  let resolveRuntime,rejectRuntime;
@@ -12,10 +31,15 @@ async function init(report){
   onRuntimeInitialized:()=>resolveRuntime(),onAbort:reason=>rejectRuntime(Error('WASM 初始化中断：'+reason)),
   print:msg=>{if(/error|fail|warning/i.test(String(msg)))report('model',String(msg).slice(0,300));},
   printErr:msg=>report('model',String(msg).slice(0,300))};
- report('import','正在加载固定版本 Sherpa-ONNX WASM 运行库');
- importScripts(BASE+'sherpa-onnx-wasm-main-tts.js',BASE+'sherpa-onnx-tts.js');
- report('model','等待 WASM 和模型数据就绪（包含词典及规则）');
- await runtime;
+ const names=['sherpa-onnx-wasm-main-tts.js','sherpa-onnx-tts.js'];
+ const urls=[];
+ try{
+  // Both scripts are downloaded before the large runtime starts, preserving execution order.
+  for(const file of names)urls.push(await fetchScript(file,report));
+  for(let i=0;i<names.length;i++)executeScript(urls[i],names[i],report);
+  report('model','等待 WASM（约11.9MB）和模型数据（约213.5MB）就绪');
+  await runtime;
+ }finally{for(const url of urls)URL.revokeObjectURL(url);}
  if(typeof createOfflineTts!=='function')throw Error('缺少 Sherpa-ONNX TTS API');
  report('model','开始初始化 AISHELL-3 单线程 CPU 模型');
  tts=createOfflineTts(Module,{offlineTtsModelConfig:{offlineTtsVitsModelConfig:{model:'./model.onnx',lexicon:'./lexicon.txt',tokens:'./tokens.txt',dataDir:'',dictDir:'',noiseScale:0.667,noiseScaleW:0.8,lengthScale:1},numThreads:1,debug:0,provider:'cpu'},ruleFsts:'./date.fst,./number.fst,./phone.fst,./new_heteronym.fst',ruleFars:'./rule.far',maxNumSentences:1});
