@@ -7,7 +7,7 @@ const map=new Map(),store={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v),rem
 const words=[{text:'苹果',lang:'zh-CN',marks:[]},{text:'崎岖',lang:'zh-CN',marks:[1]}];
 const settings={...DEFAULT_SETTINGS,repetitions:3,wordGap:8};
 const steps=finalWritingGap(buildSessionSteps(words,settings),settings);
-const pref={engine:'ai',backend:'aishell3',voice:'10',speed:.85};
+const pref={engine:'ai',backend:'matcha',voice:'0',speed:.85};
 const s={words,steps,aiPref:pref,sourceName:'词库A',sourceChoice:{type:'bank',id:'a'},prepTotal:phraseList(steps).length,revealed:false};
 assert.ok(writeRound(snapshotRound(s,'合成 3/5',2),store));const recovered=readRound(store);assert.deepEqual(recovered.words,words);assert.deepEqual(recovered.steps,steps);assert.deepEqual(recovered.pref,pref);assert.equal(recovered.index,2);assert.equal(recovered.stage,'合成 3/5');assert.equal(recovered.source.id,'a');
 assert.ok(!writeRound(recovered,{setItem(){throw Error('quota')}}));clearRound(store);assert.equal(readRound(store),null);assert.equal(MODEL_BATCH,24);

@@ -1,6 +1,6 @@
 // Versioned application shell; the user's word library remains exclusively in localStorage.
-const CACHE = 'dictation-buddy-v0.6.2';
-const SHELL = ['./native-task.js?v=0.6.2', './NATIVE-SETUP.html', './', './index.html', './manual.html', './voice-lab.html', './voice-lab.js?v=0.6.2', './voice-lab-core.js?v=0.6.2', './voice-lab.css?v=0.6.2', './voice-lab-worker.js?v=0.6.2', './ai-voice.js?v=0.6.2', './ai-recovery.js?v=0.6.2', './styles.css?v=0.6.2', './app.js?v=0.6.2', './core.js?v=0.6.2', './core.js', './ocr-utils.js', './version-utils.js', './audio-store.js?v=0.6.2', './music-engine.js?v=0.6.2', './speech-engine.js?v=0.6.2', './voice-pack.js?v=0.6.2', './manifest.webmanifest', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/audio/Dir_OP.mp3', './assets/audio/Dir_EP.mp3'];
+const CACHE = 'dictation-buddy-v0.6.3';
+const SHELL = ['./model-catalog.js?v=0.6.3', './native-task.js?v=0.6.3', './NATIVE-SETUP.html', './', './index.html', './manual.html', './voice-lab.html', './voice-lab.js?v=0.6.3', './voice-lab-core.js?v=0.6.3', './voice-lab.css?v=0.6.3', './voice-lab-worker.js?v=0.6.3', './ai-voice.js?v=0.6.3', './ai-recovery.js?v=0.6.3', './styles.css?v=0.6.3', './app.js?v=0.6.3', './core.js?v=0.6.3', './core.js', './ocr-utils.js', './version-utils.js', './audio-store.js?v=0.6.3', './music-engine.js?v=0.6.3', './speech-engine.js?v=0.6.3', './voice-pack.js?v=0.6.3', './manifest.webmanifest', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/audio/Dir_OP.mp3', './assets/audio/Dir_EP.mp3'];
 self.addEventListener('install', event => {
   event.waitUntil((async()=>{
     await (await caches.open(CACHE)).addAll(SHELL);

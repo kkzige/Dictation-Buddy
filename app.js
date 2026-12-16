@@ -1,23 +1,23 @@
-import {buildNativeTask,shortcutUrl} from './native-task.js?v=0.6.2';
+import {buildNativeTask,shortcutUrl} from './native-task.js?v=0.6.3';
 import {
   DEFAULT_SETTINGS, uid, parseEntries, normalizeDb, refKey, collectWords,
   getItemsFromRefs, arrangeWords, buildSessionSteps, languageName, graphemes,
   isChineseCharacter, indicesToPrompt, clamp, prepareBankEntries, normalizeTermKey
-} from './core.js?v=0.6.2';
+} from './core.js?v=0.6.3';
 import {clampCrop} from './ocr-utils.js';
 import {isNewerVersion} from './version-utils.js';
-import {saveMusic, loadMusic, removeMusic, loadVoicePacks, saveVoicePacks} from './audio-store.js?v=0.6.2';
-import {createMusicEngine} from './music-engine.js?v=0.6.2';
-import {createSpeechEngine} from './speech-engine.js?v=0.6.2';
-import {validatePack,packKey,requiredPhrases} from './voice-pack.js?v=0.6.2';
+import {saveMusic, loadMusic, removeMusic, loadVoicePacks, saveVoicePacks} from './audio-store.js?v=0.6.3';
+import {createMusicEngine} from './music-engine.js?v=0.6.3';
+import {createSpeechEngine} from './speech-engine.js?v=0.6.3';
+import {validatePack,packKey,requiredPhrases} from './voice-pack.js?v=0.6.3';
 
-import {MODES,VOICES} from './voice-lab-core.js?v=0.6.2';
-import {readPreferences,writePreferences,readInterrupted,markJob,clearJob,createAIClient,phraseList,finalWritingGap} from './ai-voice.js?v=0.6.2';
+import {MODES,VOICES} from './voice-lab-core.js?v=0.6.3';
+import {readPreferences,writePreferences,readInterrupted,markJob,clearJob,createAIClient,phraseList,finalWritingGap} from './ai-voice.js?v=0.6.3';
 
-import {readRound,writeRound,clearRound,snapshotRound,MODEL_BATCH} from './ai-recovery.js?v=0.6.2';
+import {readRound,writeRound,clearRound,snapshotRound,MODEL_BATCH} from './ai-recovery.js?v=0.6.3';
 
 const STORAGE_KEY = 'dictation-buddy-v0.1-data'; // Keep unchanged across program updates
-const APP_VERSION = '0.6.2';
+const APP_VERSION = '0.6.3';
 const OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; // OCR only, fetched on demand
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -62,17 +62,17 @@ let recovery=readRound();
 const legacyRound=!!(recovery&&(!Object.hasOwn(MODES,recovery.pref.backend)||!VOICES.includes(recovery.pref.voice)));
 if(legacyRound){clearRound();recovery=null;}
 if(recovery)tab='practice';
-let aiTestText='崎岖', aiMessage='首次使用需联网下载 AISHELL-3 模型及运行库，已生成音频可缓存。';
-const modeLabels={aishell3:'AISHELL-3 · CPU WASM（模型权重约29MB）'};
+let aiTestText='崎岖', aiMessage='首次使用需联网下载所选模型，已生成音频可缓存。';
+const modeLabels=Object.fromEntries(Object.entries(MODES).map(([k,m])=>[k,m.label+' · '+m.download]));
 function aiPanel(){
  const p=aiPrefs;
  return `<section class="setting-panel"><h3 class="focus-heading">中文 AI 语音中心</h3>
- <label class="field"><span>中文朗读引擎</span><select id="aiEngine" ${aiJob?'disabled':''}><option value="ai" ${p.engine==='ai'?'selected':''}>轻量 AI 普通话（实机验证）</option><option value="system" ${p.engine==='system'?'selected':''}>系统语音 / 已导入录音包</option></select></label>
- ${p.engine==='ai'?`<label class="field"><span>模型运行方式（轻量模型，不使用 WebGPU）</span><select id="aiBackend" ${aiJob?'disabled':''}>${Object.entries(modeLabels).map(([k,v])=>`<option value="${k}" ${p.backend===k?'selected':''}>${v}</option>`).join('')}</select></label>
- <label class="field"><span>AI 中文音色</span><select id="aiVoice" ${aiJob?'disabled':''}>${VOICES.map((v,i)=>`<option value="${v}" ${p.voice===v?'selected':''}>普通话音色 ${String(i).padStart(3,'0')}${[0,10,33,66,99,120,150,173].includes(i)?' · 优先试听':''}</option>`).join('')}</select></label>
+ <label class="field"><span>中文朗读引擎</span><select id="aiEngine" ${aiJob?'disabled':''}><option value="ai" ${p.engine==='ai'?'selected':''}>本机 AI 普通话（双模型验证）</option><option value="system" ${p.engine==='system'?'selected':''}>系统语音 / 已导入录音包</option></select></label>
+ ${p.engine==='ai'?`<label class="field"><span>中文模型 / 音色（CPU WASM）</span><select id="aiBackend" ${aiJob?'disabled':''}>${Object.entries(modeLabels).map(([k,v])=>`<option value="${k}" ${p.backend===k?'selected':''}>${v}</option>`).join('')}</select></label>
+ <label class="field"><span>AI 中文音色</span><select id="aiVoice" ${aiJob?'disabled':''}>${VOICES.map((v,i)=>`<option value="${v}" ${p.voice===v?'selected':''}>${esc(MODES[p.backend].voiceLabel)}</option>`).join('')}</select></label>
  <label class="field"><span>AI 中文语速</span><div class="range-title"><span>建议 0.85—1.00×</span><strong id="aiSpeedValue">${p.speed.toFixed(2)} ×</strong></div><input type="range" id="aiSpeed" min=".65" max="1.15" step=".05" value="${p.speed}" ${aiJob?'disabled':''}></label>
  <label class="field"><span>试听词语（建议先试一个短词）</span><input id="aiTestText" maxlength="60" value="${esc(aiTestText)}" ${aiJob?'disabled':''}></label><div class="action-row"><button class="btn btn-subtle" data-action="ai-generate" ${aiJob?'disabled':''}>生成试听</button><button class="btn" data-action="ai-preview" ${aiSample&&!aiJob?'':'disabled'}>▶ 播放试听</button>${aiJob?'<button class="btn" data-action="ai-cancel">取消任务</button>':''}</div>
- <p class="setting-help" id="aiMessage" role="status">${esc(aiMessage)}</p><p class="setting-help">中文音色、速度及模型单独保存；纯英文词库保持原系统语音流程。混合词库仍会切换英文系统引擎。轻量模型验证期间每轮最多20词、单个中文词语最多60字符。174个真实发音人编号，音质及性别请以实际试听为准。模型权重约29MB，完整资源含词典及运行库，下载更大。AI 中文音高不使用系统音高调节。试听及一轮准备结束后释放模型。</p>`:'<p class="setting-help">使用下方系统音色或已导入录音包，不加载 AI 模型。</p>'}
+ <p class="setting-help" id="aiMessage" role="status">${esc(aiMessage)}</p><p class="setting-help">中文音色、速度及模型单独保存；纯英文词库保持原系统语音流程。混合词库仍会切换英文系统引擎。轻量模型验证期间每轮最多20词、单个中文词语最多60字符。每个模型一个音色；切换模型即可更换音色。Matcha 约158MB；小雅 INT8 约78MB（含复用运行包）。只加载所选模型。AI 中文音高不使用系统音高调节。试听及一轮准备结束后释放模型。</p>`:'<p class="setting-help">使用下方系统音色或已导入录音包，不加载 AI 模型。</p>'}
  ${legacyRound?'<p class="setting-help">上一版未完成的旧模型听写任务已取消，请重新选择词库；词库和组合不变。</p>':''}
  ${interruptedAI?`<div class="small-note warning-note">上次 AI 任务未正常结束：${esc(modeLabels[interruptedAI.backend]||interruptedAI.backend)} · ${esc(interruptedAI.stage)}。可能是页面重载、手动退出或内存压力；保留上次所选模型，不会自动重新执行。<button class="btn btn-small" data-action="ai-dismiss">知道了</button></div>`:''}
  <p class="setting-help">如需详细下载诊断，可进入 <a href="./voice-lab.html">语音实验室</a>。首次联网下载，语音在本机生成。</p></section>`;

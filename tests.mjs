@@ -37,9 +37,9 @@ assert.ok(app.includes('voiceFineTunePanel()')&&app.includes('ceremonyPanel()'))
 assert.ok(app.includes('function playCue(s,kind,onDone)'));
 assert.ok(app.includes('ensureAudioContext();'));
 assert.ok(app.includes('s.cueNodes=[]'));
-assert.ok(app.includes('const APP_VERSION = \'0.6.2\''));
+assert.ok(app.includes('const APP_VERSION = \'0.6.3\''));
 const sw=fs.readFileSync('./sw.js','utf8');
-assert.ok(sw.includes('v0.6.2'));
+assert.ok(sw.includes('v0.6.3'));
 assert.ok(sw.includes("url.pathname.endsWith('/manual.html')?'./manual.html':'./index.html'"));
 console.log('PASS: source/domain assertions, version, old data, parsed terms, cues, existing timing');
 // Render and inspect the exact template functions in an isolated VM without browser access.
@@ -71,7 +71,7 @@ assert.ok(engineText.includes('ctx.createBufferSource()'));
 assert.ok(engineText.includes('node.onended'));
 assert.ok(app.includes('unlockAudioFromGesture()'));
 assert.ok(app.includes('musicEngine.play('));
-assert.ok(sw.includes("'./music-engine.js?v=0.6.2'"));
+assert.ok(sw.includes("'./music-engine.js?v=0.6.3'"));
 const audioStore=fs.readFileSync('./audio-store.js','utf8');
 assert.ok(audioStore.includes('indexedDB.open('));
 for(const name of ['Dir_OP.mp3','Dir_EP.mp3']){

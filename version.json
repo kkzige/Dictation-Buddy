@@ -1,1 +1,1 @@
-{"version":"0.6.2","notes":"AISHELL-3 运行库导入修复：真实 GET 下载并检查 JS 正文、本机 Blob 逐个执行、分阶段诊断；保留原听写功能。"}
+{"version": "0.6.3", "notes": "Matcha Baker / Piper 小雅 INT8 双模型；保留原生本机合成、词库、缓存及听写功能。"}

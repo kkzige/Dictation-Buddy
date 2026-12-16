@@ -14,8 +14,8 @@ for(let i=1;i<rows.length;i++)assert.ok(Math.abs(rows[i].offset-rows[i-1].offset
 assert.throws(()=>timeline(plan,()=>undefined),/尚未准备/);
 assert.throws(()=>makePlan([{text:'hello',lang:'en-US',marks:[]}],DEFAULT_SETTINGS),/中文/);
 assert.throws(()=>makePlan(Array(21).fill(words[0]),DEFAULT_SETTINGS),/20/);
-assert.equal(new Set(VOICES).size,174);assert.notEqual(audioKey('崎岖','10',.85,'aishell3'),audioKey('崎岖','33',.85,'aishell3'));
-assert.notEqual(audioKey('崎岖','10',.85,'aishell3'),audioKey('崎岖','10',.9,'aishell3'));
-console.log('PASS: experimental plan, 174 speaker identifiers, schedule alignment, final writing gap, validation, cache isolation. No model inference was exercised.');
+assert.deepEqual(VOICES,['0']);assert.notEqual(audioKey('崎岖','0',.85,'matcha'),audioKey('崎岖','0',.85,'piper'));
+assert.notEqual(audioKey('崎岖','0',.85,'matcha'),audioKey('崎岖','0',.9,'matcha'));
+console.log('PASS: experimental plan, single speaker per model, schedule alignment, final writing gap, validation, cache isolation. No model inference was exercised.');
 
-assert.deepEqual(Object.keys(MODES),['aishell3']);assert.equal(MODES.aishell3.device,'wasm');assert.equal(stageTimeout('import','load'),90000);assert.equal(stageTimeout('model','load'),300000);assert.ok(audioKey('崎岖','10',.85,'aishell3').includes('aishell3-v061'));console.log('PASS: single CPU model, phase timeouts, distinct cache keys.');
+assert.deepEqual(Object.keys(MODES),['matcha','piper']);assert.equal(MODES.matcha.device,'wasm');assert.equal(stageTimeout('import','load'),90000);assert.equal(stageTimeout('model','load'),300000);assert.ok(audioKey('崎岖','0',.85,'matcha').includes('dictation-multi-v063'));console.log('PASS: two CPU model choices, phase timeouts, distinct cache keys.');

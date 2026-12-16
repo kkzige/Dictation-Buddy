@@ -1,38 +1,46 @@
-# 听写小助手 V0.6.2｜Sherpa-ONNX 运行库导入修复版
+# 听写小助手 V0.6.3 · 双模型中文 AI 语音验证版
 
-## 目标
-保持原有 GitHub Pages/PWA 单应用流程。以 AISHELL-3（Icefall VITS）和 Sherpa-ONNX WASM 单线程 CPU 推理替换旧 Kokoro/WebGPU 路线。无需快捷指令、电脑开机、预制语音包或注册语音服务。中文新词在设备上合成，英文仍使用网页可用的系统语音。首次需联网获取模型资源。此版本为接入验证，不是已经实机验收的正式稳定版。
+## 继承与更新
 
-## 安装
-1. 在旧版「设置」导出 JSON 备份。不要删除主屏幕应用或清理 Safari 网站数据。
-2. 解压更新包，将全部网页程序和 assets 目录按原结构上传至原听写小助手 GitHub Pages 仓库根目录，覆盖旧文件。不要新建另一个网址。
-3. 等部署完成，在 iPhone 刷新或使用原有「检查更新」，确认首页 v0.6.2。若有旧 Kokoro 未完成任务，本版取消旧任务记录，保留原有词库、组合和播报设置；旧音色与新模型不对应。
+基于 iPhone 已成功加载并生成试听的 V0.6.2 源码。不再使用 AISHELL-3；其短词发音质量不适合听写。新增两种单音色模型，仍在同一个 PWA 内完成操作，不需要快捷指令、电脑语音服务器或云端合成账号。
 
-## 首次测试（直接在听写页，不用另一个应用）
-- 选择原词库中两个中文词语。进入「中文 AI 语音中心」，选「轻量 AI 普通话（实机验证）」，模型 AISHELL-3。若原先选了系统语音，请手动切换。
-- 音色先选 010，语速 1.00；输入“崎岖”，点「生成试听」，保持 Wi-Fi、亮屏及前台。生成完成后点击「播放试听」。再试 033、099。全部174个编号可选，不标注未经试听确认的性别、质量。
-- 试听通过后选择两三个词，设置每词2遍、重复间隔1秒、书写时间5秒，点「准备本轮音频」。准备完成后点「开始听写」，验收 OP → 开始提示 → 每词重复及拼音提示 → 最后书写间隔 → EP → 完成提示。
-- 再准备同一组词语、同一音色和语速，检查缓存复用。验证期间 AI 每轮最多20词，单词最多60字符。英文及混合听写的英文部分仍使用系统语音，纯中文 AI 模式使用统一 Web Audio 播放。
+| 模型 | 首次联网资源估算 | 实现 |
+| --- | --- | --- |
+| Matcha-TTS Baker | 约158 MB | 已发布的完整 WASM 包，声学模型 + Vocos 声码器 |
+| Piper 小雅 INT8 | 约78 MB | 复用已发布的约57 MB 通用 Sherpa-ONNX 运行包（内含未启用的英文模型资源），另装载约21 MB 小雅模型、词典及规则 |
 
-## 失败怎么办
-- 如果仍闪退，先不要反复重试。回到听写页检查任务恢复信息，记录中断阶段及已保存段数。系统语音入口保留，可以继续日常听写。
-- 如资源加载失败，打开应用内「轻量 AI 语音诊断（可选）」→ 资源连接检测 → 复制诊断日志。检测对两个小型 JavaScript 文件执行真实 GET 并检查正文，对大型 WASM/data 文件仅检查响应头；不等于运行成功。
-- 旧 Kokoro 语音缓存和词库数据未主动清除，新模型语音缓存独立。首次加载需访问 Hugging Face；仅下载模型与运行库，本地合成文本不发送给远程语音接口。已生成音频可在本地缓存，但浏览器可能回收存储，模型离线加载亦未验证。
+上述为远程仓库文件大小估算，不是内存峰值或每次下载量。Piper 使用 INT8 版本，可能与之前试听的 FP32 音频略有区别。两者均预期输出 22050 Hz，发音人编号 0；不虚构其他音色。
 
-## 模型来源与限制
-- 官方模型说明：https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/vits.html#aishell3-chinese-multi-speaker-174-speakers
-- 浏览器打包参考：https://huggingface.co/spaces/jiangzhuo9357/sherpa-onnx-tts-demos/blob/main/vits.html
-- 固定资源版本：https://huggingface.co/datasets/jiangzhuo9357/sherpa-onnx-tts-models/tree/78c1763a49e3833a2e85d92261973816105fd2a7/wasm-icefall-zh-aishell3
-- 模型权重约29MB，输出8kHz，支持174个发音人。完整资源还包括 WASM、词典、文本规则；用户实机日志显示 WASM 约11.9MB，完整 data 约213.5MB，合计首次下载约225.5MB；该体积不等于运行时内存。模型小不等于运行时一定低内存，也不能保证所有词语发音准确。
-- 包含接入代码及用户原 OP/EP 音乐，不包含远程模型二进制。未能在当前环境下载运行库/模型（网络 DNS 不可达），真实 WASM 运行、实际音质、内存峰值、离线新词生成和 iPhone 端到端仍待验收。
+## 更新和使用
 
-## 已执行测试
-Node.js 语法检查；tests.mjs、playback-tests.mjs、native-tests.mjs、ai-tests.mjs、recovery-tests.mjs、voice-lab-tests.mjs、aishell-worker-tests.mjs 全部通过。新增 Worker 测试模拟上游 API，核对参数、资源路径、单线程、174个编号、静音错误处理。模拟结果不代表真实模型推理成功。原快捷指令内部兼容代码保留，但不再出现在主要听写页面，也不需要设置快捷指令。
+1. 先在旧版设置中导出词库备份；解压本 ZIP，将根目录所有文件覆盖上传到原 GitHub Pages 仓库，保持原地址。检查显示 v0.6.3；若尚未更新，使用原有更新检测并刷新。不要清除 Safari 网站数据。
+2. 进入首页的「AI 双模型语音诊断（可选）」，先选 Piper 小雅或 Matcha Baker（默认 Matcha）；首次建议先验证资源较少的小雅。可先运行资源连接检测，再加载模型。模型下载需要网络；建议 Wi-Fi 和亮屏。
+3. 以 1.00× 试听单独的「崎岖」「勉强」「模样」，以及「震耳欲聋」。不要只测试一整句；逐个词语生成，以验证真实听写发音。生成后点击播放试听。模型切换会释放旧 Worker。
+4. 两个模型分别测试，确认其中一个发音合适后返回正式听写页面，检查已保存的模型和音色；选择2—3个词、每词2遍、重复间隔1秒、书写时间5秒。先准备全部音频，再点击开始。验收 OP → 开始语音 → 词语 → EP → 完成语音。
+5. 如果某个模型失败，不会静默切换到另一个模型。可使用另一个模型，或继续使用原系统语音。诊断页复制完整日志即可定位。
 
-## V0.6.2 本轮修复与测试方法
-- V0.6.1 在 iPhone 上报告 `[import] Load failed` 或90秒超时，虽 HEAD 返回200，但旧版一次性跨域导入两个脚本，无法判定各阶段。
-- 本版先用 CORS GET 分别读取两个脚本正文，检查 HTTP、非空响应、大小、HTML/LFS 指针，再用当前 Worker 的 Blob URL 按顺序执行脚本。之后独立等待 WASM 和 data 初始化。保留固定模型资源版本、缓存键和原词库。不会自动切换其他模型。
-- 进入轻量 AI 语音诊断，先点「资源连接检测（JS 正文）」，检查两个 JS 都显示 GET 成功，再点击一次「加载 AI 模型」。若成功，先输入“崎岖”，生成后点击播放。不要反复重试。
-- 若失败，请复制完整日志。`script-fetch` 代表实际脚本网络请求或正文检查失败，`script-exec` 代表本机脚本执行失败，`model` 代表 WASM/大型数据包或初始化阶段，`generate` 才代表语音合成。
-- 实际模型数据仍由 Emscripten 运行库从远端加载，本版并未缩小模型数据包，不保证消除内存问题或网络限制。
-- 本环境 DNS 无法解析 huggingface.co，未能下载真实运行库。已通过 Node 语法及七组测试（包括模拟 GET 正文、脚本执行及失败分支），未进行真实 Safari 推理。
+## 实现边界
+
+- 沿用 V0.6.2 的下载 JS 正文、本机 Blob 执行的 Worker 加载机制；两个模型分别使用固定提交版本的运行包。
+- 小雅没有找到可核实的专用 WASM 整包，使用同版本 Sherpa-ONNX 通用包的虚拟文件系统安装6个中文资源；这是新增接入路径，真实浏览器的虚拟文件系统及 INT8 模型兼容性尚未验证。
+- 每次只运行一个所选模型；切换后终止旧 Worker；正式听写在完成语音缓存写入后释放模型，再解码音乐、语音。保留断点恢复与缓存；不同模型/版本、音色、语速、文本不共享音频缓存键。
+- 旧 AISHELL-3 的选择迁移至 Matcha；旧模型未完成的听写恢复任务会取消，但原词库、组合、拼音标记、原有设置不变。旧语音缓存不会被新模型复用；旧网站数据不主动清除。
+- 保留顺序/随机、重复1—5遍、重复间隔、书写时间、OP/EP、播放控制；纯英文仍走原系统语音。AI 验证阶段每轮最多20词、单词最多60字符。
+- 不保证模型资源永久驻留缓存，Safari 可回收；离线合成、真实音质、耗时、峰值内存均待 iPhone 验证。模型不含在更新 ZIP 内，需首次联网加载。
+
+## 诊断
+
+`script-fetch`：JS 正文下载；`script-exec`：执行运行库；`model`：运行库、数据或模型初始化；`model-files`：小雅额外文件装载；`generate`：本机合成。HEAD 检测只能证明响应头可达。小雅如果报虚拟文件系统错误，说明通用包无法装载额外文件，需要专用构建，而不是重复下载模型。
+
+## 来源与使用限制
+
+- Matcha 官方配置：https://huggingface.co/spaces/jiangzhuo9357/sherpa-onnx-tts-demos/blob/main/matcha.html
+- Matcha 运行包：https://huggingface.co/datasets/jiangzhuo9357/sherpa-onnx-tts-models/tree/main/wasm-matcha-zh-baker
+- 通用运行包：https://huggingface.co/datasets/jiangzhuo9357/sherpa-onnx-tts-models/tree/main/wasm-icefall-en-ljspeech-low
+- 小雅 INT8：https://huggingface.co/csukuangfj2/vits-piper-zh_CN-xiao_ya-medium-int8/tree/d1c02fea998804844ae8e7d9ecc43cbfbd9a0b83
+- 小雅模型配置：https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese/vits-piper-zh_CN-xiao_ya-medium.html
+- 本版仅面向家庭个人非商业学习；Matcha 数据集有非商业限制，正式商业发布前必须核对模型及训练数据许可。未重新分发模型权重。
+
+## 测试结果
+
+运行以下测试均通过（Node.js，模拟模型返回）：tests.mjs、playback-tests.mjs、voice-lab-tests.mjs、ai-tests.mjs、recovery-tests.mjs、native-tests.mjs、model-worker-tests.mjs；全部 JS 语法检查通过。未完成真实模型推理、音频试听及 iPhone 端到端测试。本次不能宣称两个模型已在 iPhone 实际可用。
