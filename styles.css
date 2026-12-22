@@ -89,3 +89,5 @@ main{padding:23px 20px 30px}.page-header{display:flex;align-items:flex-start;jus
 .voice-gallery-name small{font-size:11px;color:#73859a}
 .voice-gallery-item .btn{font-size:12px;min-height:35px;padding:6px 8px}
 @media(max-width:360px){.voice-gallery-item .btn{font-size:11px;padding:6px 5px}}
+
+.session-info{text-align:center;margin:9px 0 18px}.setting-panel select,.field{min-width:0;max-width:100%}

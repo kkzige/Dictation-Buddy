@@ -15,7 +15,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   skipDuplicates: true,
   hideAnswers: true,
   zhVoice: '',
-  zhPack: '',
   enVoice: '',
   ocrEndpoint: '',
 });
@@ -96,7 +95,6 @@ export function normalizeDb(raw) {
       skipDuplicates: s.skipDuplicates !== false,
       hideAnswers: s.hideAnswers !== false,
       zhVoice: String(s.zhVoice ?? '').slice(0, 200),
-      zhPack: String(s.zhPack ?? '').slice(0, 200),
       enVoice: String(s.enVoice ?? '').slice(0, 200),
       ocrEndpoint: String(s.ocrEndpoint ?? '').slice(0, 512),
     };
@@ -241,7 +239,7 @@ export function buildSessionSteps(words, settings) {
     {type:'wait', phase:'intro', wordIndex:0, duration:150}
   ] : [];
   const outro = settings.outroCue !== false ? [
-    {type:'wait', phase:'outro', wordIndex:words.length-1, duration:600},
+    {type:'wait', phase:'outro', wordIndex:words.length-1, duration:Math.round(clamp(settings.wordGap ?? 5,1,30)*1000)},
     {type:'jingle', phase:'outro', wordIndex:words.length-1, kind:'outro'},
     {type:'say', phase:'outro', wordIndex:words.length-1, lang:'zh-CN', text:'本次听写已完成。辛苦了！'}
   ] : [];
